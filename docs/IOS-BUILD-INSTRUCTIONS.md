@@ -196,6 +196,14 @@ MA_CARPLAY = NO
 MA_SIGNING_STYLE = Automatic
 ```
 
+With a free Personal Team:
+
+```
+MA_TEAM_ID = ABCDE12345
+MA_BUNDLE_ID = com.example.music-assistant
+MA_PERSONAL_TEAM = YES
+```
+
 You can also give the values to `xcodebuild` as environment variables. Xcode.app does not see shell variables, so use `Local.xcconfig` for Xcode.app.
 
 For a device build, register the device in your Apple developer account. Your account must be able to sign for the bundle identifier.
@@ -299,7 +307,7 @@ The developer directory is the Command Line Tools. Refer to step 2.
 
 ### The device rejects the app with a code signature error
 
-Make sure that `MA_TEAM_ID` is your team and that your account can sign for `MA_BUNDLE_ID`. If your account does not have the CarPlay entitlement, set `MA_CARPLAY = NO`.
+Make sure that `MA_TEAM_ID` is your team and that your account can sign for `MA_BUNDLE_ID`. If your account does not have the CarPlay entitlement, set `MA_CARPLAY = NO`. If your team is a free Personal Team, set `MA_PERSONAL_TEAM = YES`, because `MA_CARPLAY = NO` still asks for the Siri and Associated Domains entitlements.
 
 ### The Xcode build does not include a Kotlin change
 

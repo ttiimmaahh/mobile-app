@@ -107,10 +107,15 @@ enum KmpState {
 
 /// False in a build signed without the Siri entitlement (`MA_PERSONAL_TEAM`). SiriKit
 /// raises an uncaught exception when such an app calls `INPreferences`, so the Siri
-/// calls check this first. A missing key means a normal build, with Siri.
+/// calls check this first. A missing key means a normal build, with Siri. Any value but
+/// `YES` turns Siri off: a mistyped `MA_PERSONAL_TEAM` also leaves the entitlements empty.
 enum SiriAvailability {
-    static let isEnabled =
-        (Bundle.main.object(forInfoDictionaryKey: "MASiriEnabled") as? String) != "NO"
+    static let isEnabled: Bool = {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "MASiriEnabled") as? String else {
+            return true
+        }
+        return value == "YES"
+    }()
 }
 
 /// Buffers an incoming musicassistant:// URL when it arrives before Koin is
