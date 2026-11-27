@@ -21,6 +21,7 @@ enum LiveActivityCommandHandler {
             }
             // Optimistic first: the user sees the button react while the session wakes up.
             await MainActor.run {
+                LiveActivityCoordinator.shared.commandStarted()
                 LiveActivityCoordinator.shared.applyOptimistic(kind, playerId: playerId, token: token)
             }
             // `sendLiveActivityCommand` wakes the session, waits for it and for fresh player
@@ -31,8 +32,9 @@ enum LiveActivityCommandHandler {
                     command: kind.kotlinCommand
                 ) { continuation.resume(returning: $0.boolValue) }
             }
-            if !taken {
-                await MainActor.run { LiveActivityCoordinator.shared.revertOptimistic(token: token) }
+            await MainActor.run {
+                LiveActivityCoordinator.shared.commandFinished(kind, taken: taken)
+                if !taken { LiveActivityCoordinator.shared.revertOptimistic(token: token) }
             }
             return taken
         }

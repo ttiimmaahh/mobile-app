@@ -29,6 +29,12 @@ final class LiveActivityCoordinator {
     private static let logTag = "LiveActivityCoordinator"
     private static let minUpdateInterval: TimeInterval = 1
     private static let endGrace: TimeInterval = 1.5
+    /// The grace while the app is in the background. iOS lets the app start an activity only from
+    /// a foreground scene, so an end from the background cannot be undone until the app is opened.
+    /// A track change or a session that wakes up can report "nothing to show" for some seconds.
+    private static let backgroundEndGrace: TimeInterval = 20
+    /// How long after a button command the activity is kept, while the player settles.
+    private static let commandSettle: TimeInterval = 5
     private static let staleMargin: TimeInterval = 30
     private static let retryDelay: TimeInterval = 1.5
     private var retryScheduled = false
@@ -63,6 +69,8 @@ final class LiveActivityCoordinator {
     private var bypassThrottle = false
     private var lastApply = Date.distantPast
     private var observers: [NSObjectProtocol] = []
+    /// No end before this time: a button command is running or has just finished.
+    private var keepUntil = Date.distantPast
 
     private func logInfo(_ message: String) { NativeLog.shared.info(tag: Self.logTag, message: message) }
     private func logError(_ message: String) { NativeLog.shared.error(tag: Self.logTag, message: message) }
@@ -98,10 +106,16 @@ final class LiveActivityCoordinator {
             // Unknown, not absent: the session or the player list is not ready yet.
             guard update.isConfirmed else { return }
             endTask?.cancel()
+            let grace = isBackgrounded ? Self.backgroundEndGrace : Self.endGrace
             endTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(Self.endGrace * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                self?.endNow()
+                try? await Task.sleep(nanoseconds: UInt64(grace * 1_000_000_000))
+                // A button command keeps the activity until it settles.
+                while let self, !Task.isCancelled, self.keepUntil > Date() {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.logInfo("Ending the activity: no remote player to show (background: \(self.isBackgrounded))")
+                self.endNow()
             }
             return
         }
@@ -181,6 +195,17 @@ final class LiveActivityCoordinator {
     }
 
     // MARK: - Button feedback
+
+    /// A button command starts: keep the activity until it finishes.
+    func commandStarted() {
+        keepUntil = .distantFuture
+    }
+
+    /// A button command finished: keep the activity a little longer while the player settles.
+    func commandFinished(_ kind: PlaybackCommandKind, taken: Bool) {
+        keepUntil = Date().addingTimeInterval(Self.commandSettle)
+        logInfo("Button \(kind.rawValue) \(taken ? "went through" : "failed") (background: \(isBackgrounded))")
+    }
 
     /// Shows the effect of a play/pause press before the server answers, from the position now.
     /// `token` names this press for `revertOptimistic`.
