@@ -26,11 +26,11 @@ import io.music_assistant.client.data.intents.AppIntentOutcome
 import io.music_assistant.client.data.intents.AppIntentPlayChoice
 import io.music_assistant.client.data.intents.AppIntentSpeaker
 import io.music_assistant.client.data.intents.AppIntentTarget
-import io.music_assistant.client.data.intents.RECENTLY_PLAYED_FOLDER_ID
 import io.music_assistant.client.data.intents.appIntentPlayRequest
 import io.music_assistant.client.data.intents.appIntentSuggestions
 import io.music_assistant.client.data.intents.appIntentVolumeSet
 import io.music_assistant.client.data.intents.appIntentVolumeStep
+import io.music_assistant.client.data.intents.fetchRecentlyPlayedForIntents
 import io.music_assistant.client.data.intents.resolveAppIntentTarget
 import io.music_assistant.client.data.intents.toAppIntentMedia
 import io.music_assistant.client.data.intents.toAppIntentSpeakers
@@ -581,6 +581,8 @@ object KmpHelper : KoinComponent {
             )
             log.i { "App Intent: uri=$uri choice=$choice queue=${request.queueOrPlayerId}" }
             playDispatcher.play(request)
+            // Like the play deep link: the app and the widgets follow the speaker that plays.
+            mainDataSource.selectPlayer(target.player)
             AppIntentOutcome.DONE
         }
     }
@@ -618,20 +620,17 @@ object KmpHelper : KoinComponent {
             }
         }
 
-    /** Suggestions for the media picker: recently played, then library playlists. Null on a timeout. */
+    /** Suggestions for the media picker: library playlists, then recently played. Null on a timeout. */
     fun appIntentSuggestedMedia(completion: (List<AppIntentMedia>?) -> Unit) =
         fetchIntentMedia(completion) {
             coroutineScope {
-                val recent = async {
-                    mediaItemRepository.fetchRecommendationFolders().getOrNull()
-                        ?.firstOrNull { it.itemId == RECENTLY_PLAYED_FOLDER_ID }?.items.orEmpty()
-                }
+                val recent = async { mediaItemRepository.fetchRecentlyPlayedForIntents() }
                 val playlists = async {
                     mediaItemRepository.fetchMediaItems(
                         Request.Playlist.listLibrary(limit = APP_INTENT_SUGGESTIONS_PER_SOURCE * 2),
                     ).getOrNull().orEmpty()
                 }
-                appIntentSuggestions(recent.await(), playlists.await())
+                appIntentSuggestions(playlists.await(), recent.await())
             }
         }
 

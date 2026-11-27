@@ -6,7 +6,9 @@ import io.music_assistant.client.data.model.client.PlayerDataFixtures
 import io.music_assistant.client.data.model.client.PlayerType
 import io.music_assistant.client.data.model.client.QueueOption
 import io.music_assistant.client.data.model.client.testAlbum
+import io.music_assistant.client.data.model.client.testGenre
 import io.music_assistant.client.data.model.client.testPlaylist
+import io.music_assistant.client.data.model.client.testPodcastEpisode
 import io.music_assistant.client.data.model.client.testTrack
 import io.music_assistant.client.data.model.server.PlayMediaSupport
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
@@ -221,14 +223,38 @@ class AppIntentMediaTest {
     }
 
     @Test
-    fun suggestionsAreBoundedPerSourceAndHaveNoRepeats() {
+    fun suggestionsListPlaylistsFirstBoundedPerSourceWithoutRepeats() {
         val recent = (1..15).map { testTrack().copy(uri = "library://track/$it") }
         val lists = (5..30).map { testPlaylist().copy(uri = "library://playlist/$it") } +
             testTrack().copy(uri = "library://track/1")
-        val suggestions = appIntentSuggestions(recent, lists)
+        val suggestions = appIntentSuggestions(lists, recent)
         assertEquals(20, suggestions.size)
         assertEquals(suggestions.map { it.uri }.distinct(), suggestions.map { it.uri })
-        assertEquals("library://track/1", suggestions.first().uri)
-        assertEquals(10, suggestions.count { it.kind == AppIntentMediaKind.TRACK })
+        assertEquals(AppIntentMediaKind.PLAYLIST, suggestions.first().kind)
+        assertEquals(10, suggestions.count { it.kind == AppIntentMediaKind.PLAYLIST })
+        assertEquals("library://track/1", suggestions[10].uri)
+    }
+
+    @Test
+    fun aRecentItemThatIsAlsoAPlaylistRowAppearsOnce() {
+        val shared = testPlaylist().copy(uri = "library://playlist/1")
+        val uris = appIntentSuggestions(listOf(shared), listOf(shared)).map { it.uri }
+        assertEquals(listOf("library://playlist/1"), uris)
+    }
+
+    @Test
+    fun noRecentItemsLeavesJustThePlaylists() {
+        val lists = listOf(testPlaylist().copy(uri = "library://playlist/1"))
+        assertEquals(listOf("library://playlist/1"), appIntentSuggestions(lists, emptyList()).map { it.uri })
+    }
+
+    @Test
+    fun genresAndEpisodesAreNotSuggested() {
+        val recent = listOf(
+            testGenre().copy(uri = "library://genre/1"),
+            testPodcastEpisode().copy(uri = "library://podcast_episode/1"),
+            testAlbum().copy(uri = "library://album/1"),
+        )
+        assertEquals(listOf("library://album/1"), appIntentSuggestions(emptyList(), recent).map { it.uri })
     }
 }

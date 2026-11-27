@@ -1,5 +1,6 @@
 package io.music_assistant.client.data.intents
 
+import io.music_assistant.client.api.Request
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.PlayerType
@@ -8,6 +9,7 @@ import io.music_assistant.client.data.model.client.items.AppMediaItem
 import io.music_assistant.client.data.model.client.items.Playlist
 import io.music_assistant.client.data.model.server.PlayMediaSupport
 import io.music_assistant.client.data.play.PlayRequest
+import io.music_assistant.client.data.repository.MediaItemRepository
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
 
 /*
@@ -185,15 +187,32 @@ fun AppMediaItem.toAppIntentMedia(): AppIntentMedia? {
 /** How many suggestions the Shortcuts picker gets from each source. */
 const val APP_INTENT_SUGGESTIONS_PER_SOURCE = 10
 
-/** The id of the "recently played" row of the server's recommendations. */
-const val RECENTLY_PLAYED_FOLDER_ID = "recently_played"
+/** The kinds that an App Intent plays from the suggestions. A genre and an episode are left out. */
+private val SUGGESTED_KINDS = setOf(
+    AppIntentMediaKind.PLAYLIST,
+    AppIntentMediaKind.ALBUM,
+    AppIntentMediaKind.ARTIST,
+    AppIntentMediaKind.TRACK,
+    AppIntentMediaKind.RADIO,
+    AppIntentMediaKind.PODCAST,
+    AppIntentMediaKind.AUDIOBOOK,
+)
 
 /**
- * The suggested items of the media picker: the recently played items, then the library playlists,
- * without repeats, at most [APP_INTENT_SUGGESTIONS_PER_SOURCE] of each.
+ * The recently played items for the suggestions. An error or a server without the command gives an
+ * empty list, so the suggestions are the playlists only and nothing is surfaced.
  */
-fun appIntentSuggestions(recent: List<AppMediaItem>, playlists: List<AppMediaItem>): List<AppIntentMedia> {
-    val recentRows = recent.mapNotNull { it.toAppIntentMedia() }.take(APP_INTENT_SUGGESTIONS_PER_SOURCE)
-    val playlistRows = playlists.mapNotNull { it.toAppIntentMedia() }.take(APP_INTENT_SUGGESTIONS_PER_SOURCE)
-    return (recentRows + playlistRows).distinctBy { it.uri }
+suspend fun MediaItemRepository.fetchRecentlyPlayedForIntents(): List<AppMediaItem> =
+    fetchMediaItems(Request.Library.recentlyPlayed(APP_INTENT_SUGGESTIONS_PER_SOURCE)).getOrNull().orEmpty()
+
+/**
+ * The suggested items of the media picker: the library playlists, then the recently played items,
+ * without repeats, at most [APP_INTENT_SUGGESTIONS_PER_SOURCE] of each, and only the kinds in
+ * [SUGGESTED_KINDS].
+ */
+fun appIntentSuggestions(playlists: List<AppMediaItem>, recent: List<AppMediaItem>): List<AppIntentMedia> {
+    fun List<AppMediaItem>.rows() = mapNotNull { it.toAppIntentMedia() }
+        .filter { it.kind in SUGGESTED_KINDS }
+        .take(APP_INTENT_SUGGESTIONS_PER_SOURCE)
+    return (playlists.rows() + recent.rows()).distinctBy { it.uri }
 }

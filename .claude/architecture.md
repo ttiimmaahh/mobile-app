@@ -407,12 +407,17 @@ actual class PlatformFeature {
   (`PlayMediaSupport`), else it is plain "Play now". Volume sends the slider command: `GroupVolumeSet` for a
   player with bound children, else `VolumeSet`. The built-in player has no volume of its own, so its volume
   intents answer "no volume control". `SpeakerEntity` lists the reachable players of the app list (the built-in
-  player included). `MediaItemEntity` has the media uri as id and no artwork. Its query suggests the recently
-  played row and the first library playlists (10 each), searches with the server search of CarPlay and Siri,
-  and resolves a saved uri with `music/item_by_uri`. `AppShortcutsRefresher` calls
+  player included). `MediaItemEntity` has the media uri as id and no artwork. Its query suggests the first
+  10 library playlists, then the 10 items of `music/recently_played_items` (`Request.Library.recentlyPlayed`, the
+  command of the web frontend's recently played row, sent with `limit` only). Only playlists, albums, artists,
+  tracks, radios, podcasts and audiobooks are suggested. An error or a server without the command gives no
+  recent items and no failure, so the suggestions are the playlists. The query searches with the server search of
+  CarPlay and Siri, and resolves a saved uri with `music/item_by_uri`. After the dispatcher has accepted a Play music
+  request, the intent selects the target (`MainDataSource.selectPlayer`), like the play deep link, so the app and the
+  widgets follow the speaker. `AppShortcutsRefresher` calls
   `updateAppShortcutParameters()` at launch, when the speakers change and when the app becomes active. The SiriKit
   handler (`SiriIntentHandler`) is unchanged. It plays on the built-in player only, and the intents play on the
-  selected player.
+  named or selected player.
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not

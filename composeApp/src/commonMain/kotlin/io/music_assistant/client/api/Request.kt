@@ -1204,6 +1204,15 @@ data class Request @OptIn(ExperimentalUuidApi::class) constructor(
         fun recommendations() = Request(command = APICommands.MUSIC_RECOMMENDATIONS)
 
         /**
+         * The last [limit] items that the user played, newest first, like the recently played row of the
+         * web frontend. Only `limit` is sent: the repo does not pin the other arguments of the server.
+         */
+        fun recentlyPlayed(limit: Int) = Request(
+            command = APICommands.MUSIC_RECENTLY_PLAYED_ITEMS,
+            args = buildJsonObject { put("limit", JsonPrimitive(limit)) },
+        )
+
+        /**
          * Items of a single recommendation row. Only exists on servers that
          * return [recommendations] rows without embedded items.
          */
