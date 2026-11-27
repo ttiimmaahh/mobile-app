@@ -61,12 +61,12 @@ private val kmpBootstrap: Unit by lazy {
 @Suppress(
     "FunctionNaming",
 ) // iOS factory function intentionally PascalCase; called from Swift as if it were a constructor
-fun MainViewController() = ComposeUIViewController(
+fun MainViewController(bridge: DeviceChromeBridge) = ComposeUIViewController(
     configure = { bootstrapKmp() },
 ) {
-    // The probe in ContentView.swift reports the window geometry through the bridge.
+    // The probe of the same window in ContentView.swift reports the window geometry through the bridge.
     App(
-        deviceChrome = DeviceChromeBridge.deviceChrome,
+        deviceChrome = bridge.deviceChrome,
         floatingGlassBars = true,
         reduceMotion = { UIAccessibilityIsReduceMotionEnabled() },
     )

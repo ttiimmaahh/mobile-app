@@ -82,12 +82,12 @@ import io.music_assistant.client.ui.compose.common.providers.providerIconFetcher
 import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.home.players.DspSettingsViewModel
+import io.music_assistant.client.ui.compose.home.players.LocalTentOverlayVisible
 import io.music_assistant.client.ui.compose.home.players.PlayerSheetStart
 import io.music_assistant.client.ui.compose.home.players.PlayersPager
 import io.music_assistant.client.ui.compose.home.players.QueueDjViewModel
 import io.music_assistant.client.ui.compose.home.players.RemoteVolumeOverlay
 import io.music_assistant.client.ui.compose.home.players.SelectPlayerSheet
-import io.music_assistant.client.ui.compose.home.players.TentNowPlaying
 import io.music_assistant.client.ui.compose.home.players.contentDescription
 import io.music_assistant.client.ui.compose.home.players.iconRes
 import io.music_assistant.client.ui.compose.home.players.overflowLabel
@@ -536,7 +536,9 @@ fun MainNavigationRoot(
                         }
                     },
                 ) { floatingBarContentPadding ->
-                    BackHandler(playerExpanded) {
+                    // Tent Now Playing covers the app and takes Back, so nothing under it handles it.
+                    val tentOverlayVisible = LocalTentOverlayVisible.current
+                    BackHandler(playerExpanded && !tentOverlayVisible) {
                         playerExpanded = !playerExpanded
                     }
                     // A new screen starts at its top, so the floating bars start expanded.
@@ -598,7 +600,7 @@ fun MainNavigationRoot(
                             onBack = {
                                 multiBackStack.removeLastOrNull()
                             },
-                            backEnabled = !playerExpanded && !drawerOpen,
+                            backEnabled = !playerExpanded && !drawerOpen && !tentOverlayVisible,
                         )
                         // Soft band behind the status bar once the content has scrolled under it (glass layouts only).
                         TopScrollEdge(modifier = Modifier.align(Alignment.TopCenter))
@@ -612,17 +614,6 @@ fun MainNavigationRoot(
                 data?.allPlayerData?.firstOrNull { it.playerId == id }?.player
             },
         )
-        // Over the app, not in its navigation, so closing it leaves every screen as it was.
-        if (LocalDeviceChrome.current.tent) {
-            TentNowPlaying(
-                state = playersState,
-                homeScreenViewModel = homeScreenViewModel,
-                actionsViewModel = playerActionsViewModel,
-                dspSettingsViewModel = dspSettingsViewModel,
-                providerViewModel = providerViewModel,
-                onSelectPlayer = { playerSheet = PlayerSheetStart.Players },
-            )
-        }
         ToastHost(toastState = toastState)
     }
 }

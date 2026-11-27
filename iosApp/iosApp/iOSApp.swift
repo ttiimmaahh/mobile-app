@@ -253,13 +253,18 @@ final class PhoneSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
+    /// The scene is gone, so its tent state goes too.
+    func sceneDidDisconnect(_ scene: UIScene) {
+        TentState.clear(scene)
+    }
+
     /// iOS 27 replaces the app-level `supportedInterfaceOrientationsFor` with this method.
     @available(iOS 27.0, *)
     func supportedInterfaceOrientations(for windowScene: UIWindowScene) -> UIInterfaceOrientationMask {
         OrientationPolicy.mask(
             horizontalSizeClass: windowScene.traitCollection.horizontalSizeClass,
             allowLandscape: UserDefaults.standard.bool(forKey: AppDelegate.allowLandscapeKey),
-            tent: TentState.shared.isTent
+            tent: TentState.isTent(in: windowScene)
         )
     }
 }

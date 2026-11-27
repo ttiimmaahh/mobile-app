@@ -9,11 +9,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.music_assistant.client.api.ServiceClient
 import io.music_assistant.client.data.model.server.ServerMediaItem
@@ -26,6 +28,7 @@ import io.music_assistant.client.support.launchLoggedInApp
 import io.music_assistant.client.support.rules.createTestRuleChain
 import io.music_assistant.client.ui.compose.home.players.TentNowPlayingSemantics
 import io.music_assistant.client.ui.utils.DeviceChrome
+import io.music_assistant.client.ui.utils.FoldRegion
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_pause
 import musicassistantclient.composeapp.generated.resources.action_play_now
@@ -99,7 +102,8 @@ class TentNowPlayingTest {
 
         composeTestRule.onNodeWithTag(TentNowPlayingSemantics.TAG).assertDoesNotExist()
         // Another geometry change that keeps tent mode does not bring it back.
-        deviceChrome = DeviceChrome(tent = true, foldRegion = null, pageSplit = null)
+        // A real geometry change that keeps tent mode: the hinge region moves.
+        deviceChrome = DeviceChrome(tent = true, foldRegion = FoldRegion(start = 200.dp, end = 220.dp))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(TentNowPlayingSemantics.TAG).assertDoesNotExist()
     }
@@ -128,6 +132,31 @@ class TentNowPlayingTest {
         composeTestRule.onNodeWithTag(TentNowPlayingSemantics.TAG).assertDoesNotExist()
         // The album page that the user was on is still there, not recreated or navigated away.
         composeTestRule.onNodeWithText(Res.string.action_play_now.get()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Back with the screen showing closes it and leaves the back stack as it was`() {
+        playTrack()
+        enterTent()
+
+        val activity = (composeTestRule as AndroidComposeTestRule<*, *>).activity
+        composeTestRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(TentNowPlayingSemantics.TAG).assertDoesNotExist()
+        // The album page is still the open screen. Without the screen, this Back would have popped it.
+        composeTestRule.onNodeWithText(Res.string.action_play_now.get()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `without the screen Back pops the album page, so the Back test above proves the screen took it`() {
+        playTrack()
+
+        val activity = (composeTestRule as AndroidComposeTestRule<*, *>).activity
+        composeTestRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(Res.string.action_play_now.get()).assertDoesNotExist()
     }
 
     private fun enterTent() {

@@ -6,6 +6,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -27,9 +30,12 @@ import io.music_assistant.client.auth.AuthenticationManager
 import io.music_assistant.client.ui.compose.common.AutoLoginSplash
 import io.music_assistant.client.ui.compose.common.ConnectionStatusOverlay
 import io.music_assistant.client.ui.compose.home.MainNavigationRoot
+import io.music_assistant.client.ui.compose.home.players.LocalTentOverlayVisible
+import io.music_assistant.client.ui.compose.home.players.TentNowPlaying
 import io.music_assistant.client.ui.compose.nav.exitApp
 import io.music_assistant.client.ui.compose.settings.ConnectScreen
 import io.music_assistant.client.ui.compose.settings.SettingsScreen
+import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.utils.AuthProcessState
 import io.music_assistant.client.utils.BottomSheetSceneStrategy
 import io.music_assistant.client.utils.DataConnectionState
@@ -160,50 +166,65 @@ fun TopLevelNavRoot(modifier: Modifier = Modifier) {
     val bottomSheetStrategy = remember { BottomSheetSceneStrategy<NavKey>() }
     val dialogStrategy = remember { DialogSceneStrategy<NavKey>() }
 
+    // Tent Now Playing lives here, above every top-level destination, so Settings gets it too and the
+    // close state outlasts a visit to Settings. It lasts for one tent session.
+    val tent = LocalDeviceChrome.current.tent
+    var tentClosed by remember { mutableStateOf(false) }
+    LaunchedEffect(tent) { if (!tent) tentClosed = false }
+    var tentVisible by remember { mutableStateOf(false) }
+
     Box(modifier = modifier) {
-        // Main navigation content
-        NavDisplay(
-            modifier = Modifier.fillMaxSize(),
-            backStack = backStack,
-            onBack = { backStack.removeLastOrNull() },
-            sceneStrategies = listOf(bottomSheetStrategy, dialogStrategy),
-            entryDecorators = listOf(
-                rememberSaveableStateHolderNavEntryDecorator(
-                    rememberSaveableStateHolder(),
+        // Main navigation content. While the tent screen covers it, it is hidden from accessibility.
+        CompositionLocalProvider(LocalTentOverlayVisible provides tentVisible) {
+            NavDisplay(
+                modifier = Modifier.fillMaxSize().then(
+                    if (tentVisible) Modifier.semantics { hideFromAccessibility() } else Modifier,
                 ),
-            ),
-            // Workaround for CMP 1.10.3 iOS crash: LazyLayout measured inside
-            // AnimatedContent + CupertinoOverscroll trips a SubcomposeLayout
-            // precondition on first frame. Disabling transitions removes the
-            // animating measure path.
-            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-            popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-            predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-            entryProvider = entryProvider {
-                entry<Nav.Connect> {
-                    ConnectScreen(
-                        onExitApp = {
-                            exitApp()
-                        },
-                    )
-                }
+                backStack = backStack,
+                onBack = { backStack.removeLastOrNull() },
+                sceneStrategies = listOf(bottomSheetStrategy, dialogStrategy),
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(
+                        rememberSaveableStateHolder(),
+                    ),
+                ),
+                // Workaround for CMP 1.10.3 iOS crash: LazyLayout measured inside
+                // AnimatedContent + CupertinoOverscroll trips a SubcomposeLayout
+                // precondition on first frame. Disabling transitions removes the
+                // animating measure path.
+                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                entryProvider = entryProvider {
+                    entry<Nav.Connect> {
+                        ConnectScreen(
+                            onExitApp = {
+                                exitApp()
+                            },
+                        )
+                    }
 
-                entry<Nav.Main> {
-                    MainNavigationRoot(
-                        goToSettings = { backStack.add(Nav.Settings) },
-                    )
-                }
+                    entry<Nav.Main> {
+                        MainNavigationRoot(
+                            goToSettings = { backStack.add(Nav.Settings) },
+                        )
+                    }
 
-                entry<Nav.Settings> {
-                    SettingsScreen(
-                        goHome = {
-                            backStack.clear()
-                            backStack.add(Nav.Main)
-                        },
-                    )
-                }
-            },
-        )
+                    entry<Nav.Settings> {
+                        SettingsScreen(
+                            goHome = {
+                                backStack.clear()
+                                backStack.add(Nav.Main)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+
+        if (tent && !tentClosed) {
+            TentNowPlaying(onVisibleChange = { tentVisible = it }, onClose = { tentClosed = true })
+        }
 
         // Reconnection banner (overlays at top, doesn't shrink content) or modal dialog
         ConnectionStatusOverlay(

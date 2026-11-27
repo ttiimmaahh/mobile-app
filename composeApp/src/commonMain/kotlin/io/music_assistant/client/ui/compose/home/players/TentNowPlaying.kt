@@ -45,7 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,10 +73,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import coil3.compose.AsyncImage
 import io.music_assistant.client.data.hasFavoritableStreamTrack
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.QualityTier
+import io.music_assistant.client.data.model.client.activeItemId
+import io.music_assistant.client.data.model.client.chapterSeekSeconds
 import io.music_assistant.client.data.model.client.items.AppMediaItem
 import io.music_assistant.client.data.model.client.items.PodcastEpisode
 import io.music_assistant.client.data.model.client.items.Track
@@ -108,34 +116,70 @@ import musicassistantclient.composeapp.generated.resources.cd_transcript
 import musicassistantclient.composeapp.generated.resources.cd_unmute
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.DurationUnit
+
+/** True while Tent Now Playing covers the app, so the navigation under it must not take Back. */
+val LocalTentOverlayVisible = compositionLocalOf { false }
+
+/**
+ * Whether tent mode has something to show for [this] player: it has media, it is awake, and its queue did
+ * not end. The server keeps the last item as the current media of an ended queue (see "Queue end" in
+ * `architecture.md`), so queue-backed playback needs an active item. An external source has no queue and
+ * keeps its own rules.
+ */
+internal fun PlayerData.showsOnTentNowPlaying(): Boolean =
+    player.currentMedia != null &&
+        !player.isPoweredOff &&
+        (externalSource != null || queueInfo == null || queueInfo.activeItemId != null)
 
 /**
  * The glanceable Now Playing screen for tent mode (see `DeviceChrome.tent`), after the layout of the
- * Apple Music tent screen. Call it only while the device is in tent mode: it shows over the app while
- * the selected player has media, until the user closes it with the grabber. The close state lasts as
- * long as this call stays in the composition, which is one tent session. The screen under it keeps its
- * state, because this only sits on top. Everything runs on the paths of the expanded player: the same
- * transport rules, favorite rules, lyrics, quality dialog, queue and player picker.
+ * Apple Music tent screen. The one call site is `TopLevelNavRoot`, above every top-level destination, and
+ * it calls this only while the device is in tent mode and the user has not closed the screen in this tent
+ * session (the caller keeps that state). The screen shows while the selected player has something to show
+ * ([showsOnTentNowPlaying]). It takes Back, hides the app under it from accessibility and clears its focus.
+ * The screen under it keeps its state, because this only sits on top. Everything runs on the paths of the
+ * expanded player: the same transport rules, favorite rules, lyrics, quality dialog, queue and player
+ * picker. The picker and the queue are part of this screen, so they close with it.
+ *
+ * [onVisibleChange] reports whether the screen covers the app.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TentNowPlaying(
-    state: HomeScreenViewModel.PlayersState,
-    homeScreenViewModel: HomeScreenViewModel,
-    actionsViewModel: ActionsViewModel,
-    dspSettingsViewModel: DspSettingsViewModel,
-    providerViewModel: ProviderViewModel,
-    onSelectPlayer: () -> Unit,
+    onVisibleChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    homeScreenViewModel: HomeScreenViewModel = koinViewModel(),
+    // The same instances as the main screen, which uses these keys.
+    actionsViewModel: ActionsViewModel = koinViewModel(key = "player-actions"),
+    dspSettingsViewModel: DspSettingsViewModel = koinViewModel(),
+    providerViewModel: ProviderViewModel = koinViewModel(),
 ) {
-    var closed by remember { mutableStateOf(false) }
+    val state by homeScreenViewModel.playersState.collectAsStateWithLifecycle()
     val data = state as? HomeScreenViewModel.PlayersState.Data
-    val player = data?.selectedPlayer?.takeIf { it.player.currentMedia != null && !it.player.isPoweredOff }
-    if (closed || data == null || player == null) return
+    val player = data?.selectedPlayer?.takeIf { it.showsOnTentNowPlaying() }
+    val shown = player != null
+    DisposableEffect(shown) {
+        onVisibleChange(shown)
+        onDispose { onVisibleChange(false) }
+    }
+    if (data == null || player == null) return
+
+    // Back dismisses the screen for the session, and the navigation under it gets nothing.
+    // The navigation3 back handler, which is the one that works on iOS (the edge swipe) as well.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+        isBackEnabled = true,
+        onBackCompleted = onClose,
+    )
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(Unit) { focusManager.clearFocus(force = true) }
 
     var dialogRequest by remember { mutableStateOf<PlayerDialogRequest?>(null) }
     var queueOpen by remember { mutableStateOf(false) }
+    var pickerOpen by remember { mutableStateOf(false) }
     PlayerDialogHost(
         request = dialogRequest,
         players = data.playerData,
@@ -168,11 +212,33 @@ fun TentNowPlaying(
             currentItem?.track?.itemId?.let { dialogRequest = PlayerDialogRequest.Lyrics(player.playerId, it) }
         },
         onQuality = { currentItem?.id?.let { dialogRequest = PlayerDialogRequest.AudioChain(player.playerId, it) } },
-        onSelectPlayer = onSelectPlayer,
+        onSelectPlayer = { pickerOpen = true },
         onQueue = { queueOpen = true },
-        onClose = { closed = true },
+        onClose = onClose,
         modifier = modifier,
     )
+
+    if (pickerOpen) {
+        val leaderLeaveSupported by homeScreenViewModel.leaderLeaveSupported.collectAsStateWithLifecycle()
+        val playerDelays by homeScreenViewModel.playerDelays.collectAsStateWithLifecycle()
+        SelectPlayerSheet(
+            selectedPlayer = player,
+            players = data.playerData,
+            onDismissRequest = { pickerOpen = false },
+            onMoveToPlayer = { id ->
+                data.playerData.find { it.player.id == id }?.player?.let(homeScreenViewModel::selectPlayer)
+            },
+            onReorder = homeScreenViewModel::onPlayersSortChanged,
+            onPlayerAction = homeScreenViewModel::playerAction,
+            onTransportAction = homeScreenViewModel::playerAction,
+            hideUnavailable = rememberHideUnavailablePlayers(),
+            onToggleHideUnavailable = rememberToggleHideUnavailablePlayers(),
+            playerDelays = playerDelays,
+            onLoadPlayerDelays = homeScreenViewModel::loadPlayerDelays,
+            onAdjustPlayerDelay = homeScreenViewModel::adjustPlayerDelay,
+            canLeaveGroup = leaderLeaveSupported,
+        )
+    }
 
     if (queueOpen) {
         ModalBottomSheet(
@@ -191,6 +257,9 @@ fun TentNowPlaying(
                 contentPadding = PaddingValues(),
                 queueAction = homeScreenViewModel::queueAction,
                 livePositionFlow = positionFlow,
+                onChapterClick = { chapter ->
+                    homeScreenViewModel.playerAction(player, PlayerAction.SeekTo(chapterSeekSeconds(chapter.start)))
+                },
             )
         }
     }

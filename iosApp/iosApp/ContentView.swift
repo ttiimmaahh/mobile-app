@@ -3,25 +3,33 @@ import SwiftUI
 import ComposeApp
 
 struct ComposeView: UIViewControllerRepresentable {
+    /// The geometry of this window, which its probe reports.
+    let bridge: DeviceChromeBridge
+
     func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController()
+        MainViewControllerKt.MainViewController(bridge: bridge)
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
 
 struct ContentView: View {
+    /// One bridge for each window, so a window never gets the geometry (or the tent state) of another.
+    @State private var bridge = DeviceChromeBridge()
+
     var body: some View {
-        ComposeView()
+        ComposeView(bridge: bridge)
                 .ignoresSafeArea(.keyboard) // Compose has own keyboard handler
                 .ignoresSafeArea(.container) // Extend to screen edges (removes white areas)
-                .background(DeviceChromeProbe().ignoresSafeArea())
+                .background(DeviceChromeProbe(bridge: bridge).ignoresSafeArea())
     }
 }
 
 /// Reads the system geometry that Compose cannot see from inside the edge-to-edge host.
 struct DeviceChromeProbe: UIViewRepresentable {
-    func makeUIView(context: Context) -> DeviceChromeProbeView { DeviceChromeProbeView() }
+    let bridge: DeviceChromeBridge
+
+    func makeUIView(context: Context) -> DeviceChromeProbeView { DeviceChromeProbeView(bridge: bridge) }
     func updateUIView(_ uiView: DeviceChromeProbeView, context: Context) {}
 }
 
@@ -31,6 +39,16 @@ struct DeviceChromeProbe: UIViewRepresentable {
 // and Xcode 27.1 both have Swift 6.4.
 #if canImport(UIKit, _version: 9127.0.85)
 final class DeviceChromeProbeView: UIView {
+    private let bridge: DeviceChromeBridge
+
+    init(bridge: DeviceChromeBridge) {
+        self.bridge = bridge
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
     /// How long the probe reads the geometry after it moves to a window or the app comes back to
     /// the foreground. On a foldable the regions can be missing for the first moments after launch.
     private static let startupReadSeconds: TimeInterval = 10
@@ -56,14 +74,22 @@ final class DeviceChromeProbeView: UIView {
     /// The last hinge reading. A nil angle means that the hinge is unknown.
     private var hingeAngle: CGFloat?
     private var hingeFullyOpen = false
-    /// The tent state that the app follows, and the timer that waits for a change to settle.
-    private var tent = false
+    /// The tent rules of this window (see `TentTracker`), the timer that waits for a change to settle, the
+    /// timer that ends the wait for a fresh hinge reading, and the hinge interaction.
+    private var tracker = TentTracker()
     private var tentTimer: Timer?
+    private var freshHingeTimer: Timer?
+    private var hingeInteraction: UIInteraction?
+    /// The scene that holds the published tent state. It stays known while the window leaves, to clear it.
+    private weak var tentScene: UIWindowScene?
+    /// How long the probe waits for a hinge reading after the scene came back to the foreground.
+    private static let freshHingeWaitSeconds: TimeInterval = 1
 
     deinit {
         pollTimer?.invalidate()
         backupTimer?.invalidate()
         tentTimer?.invalidate()
+        freshHingeTimer?.invalidate()
     }
 
     override func didMoveToWindow() {
@@ -72,12 +98,16 @@ final class DeviceChromeProbeView: UIView {
         stopBackupRead()
         published = nil
         windowHasFoldableGeometry = false
-        tentTimer?.invalidate()
-        tentTimer = nil
+        cancelTentTimer()
+        freshHingeTimer?.invalidate()
+        freshHingeTimer = nil
         hingeAngle = nil
         hingeFullyOpen = false
-        // A new window starts outside tent mode, until its hinge update arrives.
-        commitTent(false)
+        // A new window starts outside tent mode, until its hinge update arrives. The old window loses it.
+        if tracker.reset() {
+            publishTent(false)
+        }
+        tentScene = window?.windowScene
         guard window != nil else { return }
         if #available(iOS 27.1, *) {
             startObserving()
@@ -101,13 +131,7 @@ final class DeviceChromeProbeView: UIView {
     private func startObserving() {
         guard !observing else { return }
         observing = true
-        addInteraction(UIHingeInteraction { [weak self] _, update in
-            guard let self else { return }
-            self.hingeAngle = update.hinge?.angle
-            self.hingeFullyOpen = update.hinge?.status == .fullyOpen
-            self.evaluateTent()
-            self.read(for: Self.changeReadSeconds)
-        })
+        installHingeInteraction()
         registerForTraitChanges(
             UITraitCollection.systemTraitsAffectingVerticalBarEdge,
             action: #selector(traitsDidChange)
@@ -133,6 +157,41 @@ final class DeviceChromeProbeView: UIView {
         )
     }
 
+    /// A new hinge interaction gets an update at once, which is how the probe reads the hinge afresh.
+    @available(iOS 27.1, *)
+    private func installHingeInteraction() {
+        hingeInteraction.map { removeInteraction($0) }
+        let interaction = UIHingeInteraction { [weak self] _, update in
+            guard let self else { return }
+            self.hingeAngle = update.hinge?.angle
+            self.hingeFullyOpen = update.hinge?.status == .fullyOpen
+            self.tracker.hingeUpdated()
+            self.freshHingeTimer?.invalidate()
+            self.freshHingeTimer = nil
+            self.evaluateTent()
+            self.read(for: Self.changeReadSeconds)
+        }
+        hingeInteraction = interaction
+        addInteraction(interaction)
+    }
+
+    /// The device can fold while the app is in the background, so the hinge reading from before is old. The
+    /// tracker waits for a fresh reading before it commits anything. If none comes, the old one stands.
+    @available(iOS 27.1, *)
+    private func refreshHingeAfterForeground() {
+        tracker.willEnterForeground()
+        installHingeInteraction()
+        freshHingeTimer?.invalidate()
+        let timer = Timer(timeInterval: Self.freshHingeWaitSeconds, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.freshHingeTimer = nil
+            self.tracker.hingeUpdated()
+            self.evaluateTent()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        freshHingeTimer = timer
+    }
+
     @objc private func traitsDidChange() {
         read(for: Self.changeReadSeconds)
     }
@@ -141,6 +200,9 @@ final class DeviceChromeProbeView: UIView {
         guard notification.object as? UIScene === window?.windowScene else { return }
         // The device can fold while the app is in the background. The scene can still report the
         // background state here, so this read does not wait for the foreground state.
+        if #available(iOS 27.1, *) {
+            refreshHingeAfterForeground()
+        }
         read(for: Self.startupReadSeconds, enteringForeground: true)
     }
 
@@ -153,6 +215,11 @@ final class DeviceChromeProbeView: UIView {
         guard notification.object as? UIScene === window?.windowScene else { return }
         stopPolling()
         stopBackupRead()
+        // A background scene commits nothing. The state stays, so the same tent session continues.
+        tracker.didEnterBackground()
+        cancelTentTimer()
+        freshHingeTimer?.invalidate()
+        freshHingeTimer = nil
     }
 
     /// Publishes the geometry now and reads it again 4 times a second for the given time, because the
@@ -226,48 +293,46 @@ final class DeviceChromeProbeView: UIView {
         }
     }
 
-    /// Decides tent mode from the hinge and the display, and follows a change after it holds for
-    /// `TentMode.settleSeconds`. The thresholds are in `TentMode`.
+    /// Asks the tracker about tent mode and follows its answer: wait for a change to settle, or publish it.
+    /// The thresholds and the waiting are in `TentMode` and `TentTracker`.
     private func evaluateTent() {
-        let wanted = wantedTent()
-        guard wanted != tent else {
-            tentTimer?.invalidate()
-            tentTimer = nil
-            return
-        }
-        guard tentTimer == nil else { return }
-        let timer = Timer(timeInterval: TentMode.settleSeconds, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.tentTimer = nil
-            let now = self.wantedTent()
-            if now != self.tent {
-                self.commitTent(now)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        tentTimer = timer
-    }
-
-    private func wantedTent() -> Bool {
-        guard let window else { return false }
+        guard let window else { return }
         let size = window.windowScene?.screen.bounds.size ?? window.bounds.size
-        return TentMode.isTent(
-            wasTent: tent,
+        let reading = TentTracker.Reading(
             onOuterDisplay: TentMode.isOuterDisplay(screenSize: size),
             hingeAngle: hingeAngle,
             hingeFullyOpen: hingeFullyOpen
         )
+        let now = ProcessInfo.processInfo.systemUptime
+        switch tracker.evaluate(reading, now: now) {
+        case .idle:
+            cancelTentTimer()
+        case .settling(let until):
+            guard tentTimer == nil else { return }
+            let timer = Timer(timeInterval: max(until - now, 0), repeats: false) { [weak self] _ in
+                self?.tentTimer = nil
+                self?.evaluateTent()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            tentTimer = timer
+        case .commit(let value):
+            cancelTentTimer()
+            publishTent(value)
+        }
     }
 
-    /// Gives the state to Kotlin and asks the system to read the orientation mask again.
-    private func commitTent(_ value: Bool) {
-        guard value != tent else { return }
-        tent = value
-        TentState.shared.isTent = value
-        DeviceChromeBridge.shared.setTent(tent: value)
-        window?.windowScene?.windows.forEach {
-            $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        }
+    private func cancelTentTimer() {
+        tentTimer?.invalidate()
+        tentTimer = nil
+    }
+
+    /// Gives the state to this window's Compose host and to its scene, and asks the system to read the
+    /// orientation mask of that scene again.
+    private func publishTent(_ value: Bool) {
+        bridge.setTent(tent: value)
+        guard let scene = window?.windowScene ?? tentScene else { return }
+        TentState.set(value, in: scene)
+        scene.windows.forEach { $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
     }
 
     /// Gives Kotlin the parts of the geometry that changed.
@@ -286,31 +351,31 @@ final class DeviceChromeProbeView: UIView {
         }
         if last == nil || last?.verticalBar != geometry.verticalBar {
             if let bar = geometry.verticalBar {
-                DeviceChromeBridge.shared.setVerticalBarArea(
+                bridge.setVerticalBarArea(
                     trailingInset: bar.trailingInset,
                     top: bar.top,
                     bottom: bar.bottom,
                     end: bar.end
                 )
             } else {
-                DeviceChromeBridge.shared.clearVerticalBarArea()
+                bridge.clearVerticalBarArea()
             }
         }
         if last == nil || last?.pageSplit != geometry.pageSplit {
             if let split = geometry.pageSplit {
-                DeviceChromeBridge.shared.setPageSplit(start: split.lowerBound, end: split.upperBound)
+                bridge.setPageSplit(start: split.lowerBound, end: split.upperBound)
             } else {
-                DeviceChromeBridge.shared.clearPageSplit()
+                bridge.clearPageSplit()
             }
         }
         if last == nil || last?.fold != geometry.fold {
             switch geometry.fold {
             case .vertical(let band):
-                DeviceChromeBridge.shared.setFoldRegion(start: band.lowerBound, end: band.upperBound)
+                bridge.setFoldRegion(start: band.lowerBound, end: band.upperBound)
             case .horizontal(let band):
-                DeviceChromeBridge.shared.setHorizontalFoldRegion(top: band.lowerBound, bottom: band.upperBound)
+                bridge.setHorizontalFoldRegion(top: band.lowerBound, bottom: band.upperBound)
             case nil:
-                DeviceChromeBridge.shared.clearFoldRegion()
+                bridge.clearFoldRegion()
             }
         }
     }
@@ -373,5 +438,12 @@ private struct Geometry: Equatable {
 }
 #else
 /// Without the iOS 27.1 SDK the probe reports nothing, so the app keeps the usual layout.
-final class DeviceChromeProbeView: UIView {}
+final class DeviceChromeProbeView: UIView {
+    init(bridge: DeviceChromeBridge) {
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
 #endif
