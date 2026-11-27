@@ -8,16 +8,16 @@ import Foundation
 /// The app installs the handler (`WidgetCommandHandler`); the extension never has one.
 enum WidgetCommandRouter {
     private static let lock = NSLock()
-    private nonisolated(unsafe) static var storedHandler: (@Sendable (PlaybackCommandKind, String) async -> Bool)?
+    private nonisolated(unsafe) static var storedHandler: (@Sendable (WidgetCommandKind, String) async -> Bool)?
 
-    static var handler: (@Sendable (PlaybackCommandKind, String) async -> Bool)? {
+    static var handler: (@Sendable (WidgetCommandKind, String) async -> Bool)? {
         get { lock.lock(); defer { lock.unlock() }; return storedHandler }
         set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }
     }
 
     /// Runs the command. A freshly launched app process can run an intent before the app has
     /// installed its handler, so this waits a few seconds for it.
-    static func run(_ kind: PlaybackCommandKind, playerId: String) async -> Bool {
+    static func run(_ kind: WidgetCommandKind, playerId: String) async -> Bool {
         for _ in 0..<50 {
             if let handler { return await handler(kind, playerId) }
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -27,9 +27,10 @@ enum WidgetCommandRouter {
 }
 
 /// The buttons of the Now Playing widget. An `AudioPlaybackIntent` may start audio, which the
-/// built-in player needs when the button starts it.
-struct WidgetTogglePlaybackIntent: AudioPlaybackIntent {
-    static let title: LocalizedStringResource = "Play or pause"
+/// built-in player needs when the button starts it. Each button is one action, the one that the
+/// widget shows (see `WidgetCommandKind`).
+struct WidgetPlayIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Play"
     static let isDiscoverable = false
 
     @Parameter(title: "Player")
@@ -39,7 +40,39 @@ struct WidgetTogglePlaybackIntent: AudioPlaybackIntent {
     init(playerId: String) { self.playerId = playerId }
 
     func perform() async throws -> some IntentResult {
-        _ = await WidgetCommandRouter.run(.togglePlayback, playerId: playerId)
+        _ = await WidgetCommandRouter.run(.play, playerId: playerId)
+        return .result()
+    }
+}
+
+struct WidgetPauseIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Pause"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Player")
+    var playerId: String
+
+    init() { playerId = "" }
+    init(playerId: String) { self.playerId = playerId }
+
+    func perform() async throws -> some IntentResult {
+        _ = await WidgetCommandRouter.run(.pause, playerId: playerId)
+        return .result()
+    }
+}
+
+struct WidgetStopIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Stop"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Player")
+    var playerId: String
+
+    init() { playerId = "" }
+    init(playerId: String) { self.playerId = playerId }
+
+    func perform() async throws -> some IntentResult {
+        _ = await WidgetCommandRouter.run(.stop, playerId: playerId)
         return .result()
     }
 }

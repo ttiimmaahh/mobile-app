@@ -16,6 +16,17 @@ enum NowPlayingWidgetConstants {
     static let staleMargin: TimeInterval = 30
 }
 
+/// A button of the widget, as the widget renders it. A button names what it shows, never "toggle":
+/// the widget can be out of date, and the app decides against the fresh state of the player
+/// (`WidgetCommand` in Kotlin), so a widget that shows Play can never pause a playing player.
+enum WidgetCommandKind: String, Sendable {
+    case play
+    case pause
+    case stop
+    case next
+    case previous
+}
+
 /// The player that the app has selected, at `anchor`. The widget derives the position from the
 /// anchor, so the app writes a new snapshot only when something other than the position changes.
 struct NowPlayingSnapshot: Codable, Equatable {
@@ -77,6 +88,16 @@ struct NowPlayingSnapshot: Codable, Equatable {
     func effectiveIsPlaying(at date: Date) -> Bool {
         guard isPlaying, !nothing else { return false }
         return staleDate.map { date <= $0 } ?? true
+    }
+
+    /// The command of the main button at `date`: what the button shows. A snapshot that says
+    /// "playing" but is stale shows Play, so it sends Play.
+    func mainCommand(at date: Date) -> WidgetCommandKind {
+        switch (effectiveIsPlaying(at: date), showsStop) {
+        case (true, true): .stop
+        case (true, false): .pause
+        case (false, _): .play
+        }
     }
 
     /// The position at `date`, capped at the duration. Nil if it is not known.
@@ -180,15 +201,45 @@ struct NowPlayingSnapshotStore {
         fileName.map { directory.appendingPathComponent($0) }
     }
 
-    /// Deletes every cover file but `keeping`.
-    func removeArtwork(keeping: String? = nil) {
+    /// Deletes every cover file but the ones in `keeping`.
+    func removeArtwork(keeping: Set<String> = []) {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        for name in files where name.hasPrefix(Self.artworkPrefix) && name != keeping {
+        for name in files where name.hasPrefix(Self.artworkPrefix) && !keeping.contains(name) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
 
     private func createDirectory() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+}
+
+/// Publishes snapshots in the order that keeps the widget safe: the JSON first, then the cleanup of
+/// the covers. The widget can read the old JSON at any time, so a cover that it may still name
+/// must exist until a newer JSON is on disk: the cover of this snapshot and the one before stay,
+/// older covers go. "Nothing playing" is written before every cover is deleted.
+struct NowPlayingPublisher {
+    let store: NowPlayingSnapshotStore
+    /// The last two covers that a snapshot named, newest first.
+    private(set) var recentCovers: [String] = []
+    /// Called after the JSON is written and before covers are deleted. For tests.
+    var beforeRemovingCovers: (() -> Void)?
+
+    init(store: NowPlayingSnapshotStore) {
+        self.store = store
+    }
+
+    mutating func publish(_ snapshot: NowPlayingSnapshot) throws {
+        try store.write(snapshot)
+        beforeRemovingCovers?()
+        if snapshot.nothing {
+            recentCovers = []
+            store.removeArtwork()
+            return
+        }
+        if let cover = snapshot.artworkFileName {
+            recentCovers = Array(([cover] + recentCovers.filter { $0 != cover }).prefix(2))
+        }
+        store.removeArtwork(keeping: Set(recentCovers))
     }
 }

@@ -366,18 +366,32 @@ actual class PlatformFeature {
   media is. `KmpHelper.observeNowPlayingWidget` gives `NowPlayingWidgetUpdate`, with the same `isConfirmed` rule.
 
   `WidgetSnapshotWriter` (Swift, `iosApp/Widgets/`) writes `now-playing.json` (`NowPlayingSnapshot`) and a 300 px
-  cover JPEG into the group container. The cover comes through `NativeArtworkLoader`, changes only with the
-  media item, and older cover files are deleted. It calls `reloadTimelines` at most once every 2 s. The widget
-  never loads anything else. It derives the position from the anchor of the snapshot
+  cover JPEG into the group container. The cover comes through `NativeArtworkLoader` and changes only with the
+  media item. `NowPlayingPublisher` keeps the order that is safe for a widget that reads at any time: the JSON
+  first, then the cleanup. The cover of the snapshot and the one before it stay, older covers go, and "nothing
+  playing" is written before every cover is deleted. The widget draws without a cover if the file is missing.
+  The writer calls `reloadTimelines` at most once every 2 s, with a trailing call. A reload that waits for a new
+  cover holds for 0.5 s at most, so the text and the cover go out in one reload. Two cases do not wait: the app
+  enters the background with a reload pending (inside a background task), and the first write after a widget
+  button. The widget never loads anything else. It derives the position from the anchor of the snapshot
   (`ProgressView(timerInterval:)`), so playback needs no reload. A snapshot that says "playing" is shown as
   paused 30 s after the expected end of the media, because a suspended app cannot write the next track. The
-  timeline has a second entry at that time. A tap opens `musicassistant://app/players?player=<id>`.
+  timeline has a second entry at that time, and its policy is `.after(15 min)`, so a missed reload is picked up.
+  A tap opens `musicassistant://app/players?player=<id>`. "No content" is "nothing playing" once the player
+  list is ready, or when the user signed out (`Disconnected.ByUser`) or has no server (`NoServerData`), which
+  empties the list for good. A background or error disconnect keeps the last snapshot.
 
   The buttons are `AudioPlaybackIntent`s (`WidgetPlaybackIntents.swift`) and run in the app process, through
-  `WidgetCommandRouter` and `WidgetCommandHandler`. `KmpHelper.sendWidgetCommand` has the wake and wait logic of
-  `sendLiveActivityCommand`. A remote player gets `sendRemotePlayerAction`. The built-in player gets
-  `MainDataSource.playerAction`, the path of the lock screen and CarPlay buttons. That path does not report
-  back, so the intent finishes when the command is handed over.
+  `WidgetCommandRouter` and `WidgetCommandHandler`. A button sends what it shows (`WidgetCommandKind`: play,
+  pause, stop, next, previous), never a toggle, because the widget can be out of date. The main button follows
+  `NowPlayingSnapshot.mainCommand`, so a stale "playing" widget sends Play. `KmpHelper.sendWidgetCommand` has the
+  wake and wait logic of `sendLiveActivityCommand` and picks the action from the fresh player state
+  (`widgetPlayerAction`): Play does nothing to a playing player, Pause and Stop do nothing to one that does not
+  play, and Pause of content that cannot pause is a Stop. A remote player gets `sendRemotePlayerAction`. The
+  built-in player gets `MainDataSource.playerAction`, the path of the lock screen and CarPlay buttons. That path
+  does not report back, so the intent finishes when the command is handed over. The intent then waits up to 2 s
+  for a snapshot that was written after the press, so the reload of WidgetKit finds the result. The Live Activity
+  buttons and `LiveActivityCommand` do not change.
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not
