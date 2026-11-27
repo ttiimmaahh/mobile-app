@@ -94,6 +94,43 @@ final class TentModeTests: XCTestCase {
         XCTAssertFalse(tent(wasTent: true, angle: 0.249))
     }
 
+    func testAnUprightPhoneNeverEntersTentMode() {
+        // Closing an open phone in the hand passes the tent angles while it is upright.
+        XCTAssertFalse(TentMode.isTent(
+            wasTent: false, onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false, posture: .portrait
+        ))
+    }
+
+    func testAPhoneOnItsSideEntersTentMode() {
+        XCTAssertTrue(TentMode.isTent(
+            wasTent: false, onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false, posture: .landscape
+        ))
+    }
+
+    func testATentLeavesWhenThePhoneIsUprightAgain() {
+        XCTAssertFalse(TentMode.isTent(
+            wasTent: true, onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false, posture: .portrait
+        ))
+    }
+
+    func testAFlatOrUnknownPostureKeepsTheStateItHas() {
+        XCTAssertTrue(TentMode.isTent(
+            wasTent: true, onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false, posture: .other
+        ))
+        XCTAssertFalse(TentMode.isTent(
+            wasTent: false, onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false, posture: .other
+        ))
+    }
+
+    func testTheDeviceOrientationMapsToThePosture() {
+        XCTAssertEqual(TentPosture(.landscapeLeft), .landscape)
+        XCTAssertEqual(TentPosture(.landscapeRight), .landscape)
+        XCTAssertEqual(TentPosture(.portrait), .portrait)
+        XCTAssertEqual(TentPosture(.portraitUpsideDown), .portrait)
+        XCTAssertEqual(TentPosture(.faceUp), .other)
+        XCTAssertEqual(TentPosture(.unknown), .other)
+    }
+
     func testAnUnknownHingeIsNotTentMode() {
         XCTAssertFalse(tent(angle: nil))
         XCTAssertFalse(tent(wasTent: true, angle: nil))
@@ -121,6 +158,16 @@ final class TentModeTests: XCTestCase {
 final class TentTrackerTests: XCTestCase {
     private let tentReading = TentTracker.Reading(onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false)
     private let closedReading = TentTracker.Reading(onOuterDisplay: true, hingeAngle: 0.0, hingeFullyOpen: false)
+    private let uprightTentAngleReading = TentTracker.Reading(
+        onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false, posture: .portrait
+    )
+
+    func testClosingAnOpenPhoneUprightNeverStartsTentMode() {
+        var tracker = TentTracker()
+        XCTAssertEqual(tracker.evaluate(uprightTentAngleReading, now: 0), .idle)
+        XCTAssertEqual(tracker.evaluate(uprightTentAngleReading, now: 1), .idle)
+        XCTAssertFalse(tracker.isTent)
+    }
 
     func testAChangeCommitsOnlyAfterItHeldForTheWait() {
         var tracker = TentTracker()
