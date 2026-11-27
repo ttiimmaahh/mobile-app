@@ -12,6 +12,9 @@ import io.music_assistant.client.api.fetchAllPages
 import io.music_assistant.client.data.factory.MediaItemFactory
 import io.music_assistant.client.data.factory.PlayerFactory
 import io.music_assistant.client.data.factory.QueueFactory
+import io.music_assistant.client.data.liveactivity.LiveActivityContent
+import io.music_assistant.client.data.liveactivity.LiveActivityInput
+import io.music_assistant.client.data.liveactivity.liveActivityFlow
 import io.music_assistant.client.data.model.client.ImageType
 import io.music_assistant.client.data.model.client.Player
 import io.music_assistant.client.data.model.client.PlayerData
@@ -445,6 +448,24 @@ class MainDataSource(
                 ?: session.firstOrNull { it.player.isPlaying }
                 ?: session.firstOrNull()
         }.stateIn(this, SharingStarted.Eagerly, null)
+
+    /**
+     * What the iOS Live Activity shows: the selected remote player while it plays or recently
+     * paused, else null. Cold, so only a collector (iOS) pays for it. See `liveActivityFlow`.
+     */
+    val liveActivityContent: Flow<LiveActivityContent?> by lazy {
+        liveActivityFlow(
+            inputs = combine(
+                settings.liveActivityEnabled,
+                localPlayer.map { it?.player?.isPlaying == true },
+                combine(_playersData, _selectedPlayerId) { state, id ->
+                    id?.let { (state as? DataState.Data)?.data?.byId(it) }
+                },
+            ) { enabled, localPlaying, selected -> LiveActivityInput(enabled, localPlaying, selected) },
+            positionTracker = positionTracker,
+            chapterProgressEnabled = { userPreferences.isChapterProgressEnabled },
+        )
+    }
 
     /** Cycle the session to the next eligible player (notification "switch player" action). */
     fun switchSessionPlayer() {

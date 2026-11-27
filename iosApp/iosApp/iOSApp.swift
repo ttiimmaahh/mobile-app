@@ -329,6 +329,11 @@ struct iOSApp: App {
         // need the Kotlin graph, which exists only after bootstrapKmp().
         NowPlayingCoordinator.shared.startObserving()
 
+        // The Live Activity of a remote player. Its buttons (App Intents) can start this process
+        // in the background, so the command handler is installed here, not from a scene.
+        LiveActivityCommandHandler.install()
+        MainActor.assumeIsolated { LiveActivityCoordinator.shared.start() }
+
         // App-wide, so it belongs here for the same reason bootstrapKmp() does:
         // a CarPlay-only cold launch never connects the WindowGroup, so anything
         // installed from a SwiftUI callback is unreachable on that path. The handler

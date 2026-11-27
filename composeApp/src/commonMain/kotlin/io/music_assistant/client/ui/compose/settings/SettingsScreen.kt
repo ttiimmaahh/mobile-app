@@ -246,11 +246,16 @@ fun SettingsScreen(goHome: () -> Unit) {
                 val volumeKeysControlPlayer by viewModel.volumeKeysControlSelectedPlayer
                     .collectAsStateWithLifecycle()
 
+                val liveActivityEnabled by viewModel.liveActivityEnabled
+                    .collectAsStateWithLifecycle()
+
                 MiscSettingsSection(
                     allowLandscape = allowLandscape,
                     onAllowLandscapeChange = { viewModel.setAllowLandscapeOnAllDevices(it) },
                     volumeKeysControlPlayer = volumeKeysControlPlayer,
                     onVolumeKeysControlPlayerChange = { viewModel.setVolumeKeysControlSelectedPlayer(it) },
+                    liveActivityEnabled = liveActivityEnabled,
+                    onLiveActivityEnabledChange = { viewModel.setLiveActivityEnabled(it) },
                 )
 
                 val shareLogsTitle = stringResource(Res.string.settings_share_logs)

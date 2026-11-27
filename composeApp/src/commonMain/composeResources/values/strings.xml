@@ -617,6 +617,8 @@
   <string name="settings_use_tls">Use TLS (wss://)</string>
   <string name="settings_use_tls_wss">Use secure connection (WSS/TLS)</string>
   <string name="settings_version_info">Version %1$s, Schema %2$s</string>
+  <string name="settings_live_activity">Show playback on Lock Screen and Dynamic Island</string>
+  <string name="settings_live_activity_hint">Shows the player that you control, with playback buttons, while it plays on another device. This device already shows its own playback.</string>
   <string name="settings_volume_keys_control_player">Volume buttons control the selected player</string>
   <string name="settings_volume_keys_control_player_hint">While the app is open and a player other than this device is selected, the volume buttons change the volume of that player instead of the phone.</string>
   <string name="settings_webrtc_description">Connect from anywhere without port forwarding</string>

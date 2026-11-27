@@ -10,10 +10,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.music_assistant.client.utils.supportsLiveActivity
 import io.music_assistant.client.utils.supportsVolumeKeyRouting
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.settings_allow_landscape
 import musicassistantclient.composeapp.generated.resources.settings_allow_landscape_hint
+import musicassistantclient.composeapp.generated.resources.settings_live_activity
+import musicassistantclient.composeapp.generated.resources.settings_live_activity_hint
 import musicassistantclient.composeapp.generated.resources.settings_misc
 import musicassistantclient.composeapp.generated.resources.settings_volume_keys_control_player
 import musicassistantclient.composeapp.generated.resources.settings_volume_keys_control_player_hint
@@ -25,6 +28,8 @@ fun MiscSettingsSection(
     onAllowLandscapeChange: (Boolean) -> Unit,
     volumeKeysControlPlayer: Boolean,
     onVolumeKeysControlPlayerChange: (Boolean) -> Unit,
+    liveActivityEnabled: Boolean,
+    onLiveActivityEnabledChange: (Boolean) -> Unit,
 ) {
     SectionCard {
         SectionTitle(stringResource(Res.string.settings_misc))
@@ -40,6 +45,14 @@ fun MiscSettingsSection(
                 onCheckedChange = onVolumeKeysControlPlayerChange,
                 label = stringResource(Res.string.settings_volume_keys_control_player),
                 hint = stringResource(Res.string.settings_volume_keys_control_player_hint),
+            )
+        }
+        if (supportsLiveActivity) {
+            CheckboxSetting(
+                checked = liveActivityEnabled,
+                onCheckedChange = onLiveActivityEnabledChange,
+                label = stringResource(Res.string.settings_live_activity),
+                hint = stringResource(Res.string.settings_live_activity_hint),
             )
         }
     }

@@ -44,6 +44,8 @@ data class Player(
     val activeSource: String? = null,
     /** The sources of the player. The queue of the player is the entry with the player id. */
     val sources: List<PlayerSource> = emptyList(),
+    /** The server reports the player as idle: stopped, not paused. A paused player keeps its media. */
+    val isIdle: Boolean = false,
 ) {
     /**
      * The source that plays in place of a queue, or null while a queue plays. Such a player has
