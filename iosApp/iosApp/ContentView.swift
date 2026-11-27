@@ -90,6 +90,9 @@ final class DeviceChromeProbeView: UIView {
         backupTimer?.invalidate()
         tentTimer?.invalidate()
         freshHingeTimer?.invalidate()
+        if observing {
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
     }
 
     override func didMoveToWindow() {
@@ -155,6 +158,19 @@ final class DeviceChromeProbeView: UIView {
             name: UIScene.didEnterBackgroundNotification,
             object: nil
         )
+        // Tent mode needs the physical posture of the phone (see `TentMode.isTent`), and the interface
+        // orientation cannot give it while the window is locked to portrait.
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        center.addObserver(
+            self,
+            selector: #selector(deviceOrientationDidChange),
+            name: UIDevice.orientationDidChangeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func deviceOrientationDidChange() {
+        evaluateTent()
     }
 
     /// A new hinge interaction gets an update at once, which is how the probe reads the hinge afresh.
@@ -301,7 +317,8 @@ final class DeviceChromeProbeView: UIView {
         let reading = TentTracker.Reading(
             onOuterDisplay: TentMode.isOuterDisplay(screenSize: size),
             hingeAngle: hingeAngle,
-            hingeFullyOpen: hingeFullyOpen
+            hingeFullyOpen: hingeFullyOpen,
+            posture: TentPosture(UIDevice.current.orientation)
         )
         let now = ProcessInfo.processInfo.systemUptime
         switch tracker.evaluate(reading, now: now) {

@@ -47,14 +47,44 @@ enum TentMode {
     }
 
     /// `wasTent` selects the threshold. A nil angle means that the hinge is unknown.
+    ///
+    /// The posture keeps the hinge angle from meaning tent mode on its own: closing an open phone in the
+    /// hand passes the same angles on the outer display while the phone is upright, and the app would
+    /// show the tent screen for a moment. So the phone enters tent mode only while it lies on its side,
+    /// and it leaves as soon as it is upright again. A flat or unknown posture keeps the state it has.
     static func isTent(
         wasTent: Bool,
         onOuterDisplay: Bool,
         hingeAngle: CGFloat?,
-        hingeFullyOpen: Bool
+        hingeFullyOpen: Bool,
+        posture: TentPosture = .landscape
     ) -> Bool {
         guard onOuterDisplay, !hingeFullyOpen, let hingeAngle else { return false }
+        switch posture {
+        case .landscape: break
+        case .portrait: return false
+        case .other: if !wasTent { return false }
+        }
         return hingeAngle >= (wasTent ? leaveAngle : enterAngle)
+    }
+}
+
+/// How the phone itself is turned, for tent mode. It comes from the device orientation, not from the
+/// interface orientation, because the interface stays portrait until tent mode allows it to rotate.
+enum TentPosture: Equatable {
+    /// On its side, as a tent stands.
+    case landscape
+    /// Upright or upside down, as a hand holds it.
+    case portrait
+    /// Face up, face down, or unknown.
+    case other
+
+    init(_ orientation: UIDeviceOrientation) {
+        switch orientation {
+        case .landscapeLeft, .landscapeRight: self = .landscape
+        case .portrait, .portraitUpsideDown: self = .portrait
+        default: self = .other
+        }
     }
 }
 
@@ -66,6 +96,7 @@ struct TentTracker {
         let onOuterDisplay: Bool
         let hingeAngle: CGFloat?
         let hingeFullyOpen: Bool
+        var posture: TentPosture = .landscape
     }
 
     enum Step: Equatable {
@@ -93,7 +124,8 @@ struct TentTracker {
             wasTent: isTent,
             onOuterDisplay: reading.onOuterDisplay,
             hingeAngle: reading.hingeAngle,
-            hingeFullyOpen: reading.hingeFullyOpen
+            hingeFullyOpen: reading.hingeFullyOpen,
+            posture: reading.posture
         )
         guard wanted != isTent else {
             pending = nil

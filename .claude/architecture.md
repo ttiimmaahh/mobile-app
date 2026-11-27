@@ -508,7 +508,12 @@ actual class PlatformFeature {
   display, which is then sideways. The hinge reports `closed` there, but its angle is about 0.8 rad (a closed phone
   reads 0.0). `TentMode` and `TentTracker` (`iosApp/OrientationPolicy.swift`, no UIKit, unit tested with a clock)
   decide from the hinge angle: the phone enters tent mode at 0.35 rad or more and leaves it below 0.25 rad, only
-  on the outer display and never while the hinge is `fullyOpen`. A screen with a short side under 600 pt is the
+  on the outer display and never while the hinge is `fullyOpen`. The phone must also lie on its side
+  (`TentPosture`, from `UIDevice.current.orientation`, because the interface stays portrait until tent mode).
+  Closing an open phone in the hand passes the tent angles while it is upright, so without this rule the outer
+  display showed the tent screen for a moment. The phone enters only in landscape and leaves as soon as it is
+  portrait. Face up, face down and unknown keep the state. The probe evaluates again on each device orientation
+  change. A screen with a short side under 600 pt is the
   outer display (466 x 678 pt; the inner display is 951 x 669 pt). The size class does not work for this, because
   the sideways outer display is 678 pt wide. This number comes from measurements on the Duo and the simulator, so
   check it on other hardware. A change must hold for 0.3 s. A reading that flips back drops the wait. A scene in the
