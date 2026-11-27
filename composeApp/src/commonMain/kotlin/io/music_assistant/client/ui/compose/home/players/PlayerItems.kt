@@ -147,6 +147,8 @@ fun CompactPlayerItem(
     artworkSize: Dp = 48.dp,
     // Between the artwork and the text, which also is the width of the marquee fade.
     textGap: Dp = 16.dp,
+    // The capsule in the row of the floating bars is too narrow for more than the title and Play.
+    compact: Boolean = false,
 ) {
     val currentMedia = item.player.currentMedia
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
@@ -236,7 +238,7 @@ fun CompactPlayerItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 // Powered off: no subtitle line.
-                if (!poweredOff) {
+                if (!poweredOff && !compact) {
                     (chapterName ?: currentMedia?.subtitle)?.let {
                         Text(
                             modifier = Modifier
@@ -287,7 +289,7 @@ fun CompactPlayerItem(
                 playerAction = playerAction,
                 showAdditionalButtons = showAdditionalControls,
                 mainButtonSize = 48.dp,
-                showSkip = onGroup == null || onSelectPlayer != null,
+                showSkip = !compact && (onGroup == null || onSelectPlayer != null),
                 showSkipBack = onSelectPlayer != null,
                 tint = colors.controlTint,
                 chapterProgressEnabled = chapterProgressEnabled,

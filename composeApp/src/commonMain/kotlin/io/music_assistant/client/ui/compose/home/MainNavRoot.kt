@@ -116,6 +116,7 @@ import io.music_assistant.client.ui.compose.search.SearchScreen
 import io.music_assistant.client.ui.compose.search.SearchScreenState
 import io.music_assistant.client.ui.compose.search.SearchViewModel
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.LocalFloatingBarsState
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.ui.utils.glassSource
 import io.music_assistant.client.utils.DataConnectionState
@@ -473,8 +474,14 @@ fun MainNavigationRoot(
                 // Beside a vertical bar the content runs under its strip, and the floating player keeps clear of
                 // it on its own, so the scaffold padding goes to the screens instead of the whole layout.
                 val underVerticalBar = LocalDeviceChrome.current.verticalBarArea != null
+                // The same goes for the floating glass bars: the player floats above their row by itself.
+                val underFloatingBars = LocalFloatingBarsState.current != null
                 FloatingBarLayout(
-                    modifier = if (underVerticalBar) Modifier else Modifier.padding(scaffoldContentPadding),
+                    modifier = if (underVerticalBar || underFloatingBars) {
+                        Modifier
+                    } else {
+                        Modifier.padding(scaffoldContentPadding)
+                    },
                     floatingBar = {
                         // The bar is bottom-anchored, so shrinking towards its top slides it down
                         // while the content padding follows the animated height.
@@ -522,7 +529,17 @@ fun MainNavigationRoot(
                     }
 
                     val entryProvider = mainNavEntryProvider(
-                        if (underVerticalBar) floatingBarContentPadding + scaffoldContentPadding else floatingBarContentPadding,
+                        when {
+                            underVerticalBar -> floatingBarContentPadding + scaffoldContentPadding
+                            // The player already counts the row, and the row alone is enough without a player.
+                            underFloatingBars -> PaddingValues(
+                                bottom = maxOf(
+                                    floatingBarContentPadding.calculateBottomPadding(),
+                                    scaffoldContentPadding.calculateBottomPadding(),
+                                ),
+                            )
+                            else -> floatingBarContentPadding
+                        },
                         multiBackStack,
                         homeScreenViewModel,
                         actionsViewModel,
@@ -611,12 +628,13 @@ private fun navigationItems(
                 label = stringResource(Res.string.nav_discover),
                 screenState = homeScreenState.value,
             ),
+            // Search is a round button of its own in the floating glass bar.
             multiBackStack.createNavigationItem(
                 backStack = 1,
                 icon = Icons.Default.Search,
                 label = stringResource(Res.string.nav_search),
                 screenState = searchScreenState.value,
-            ),
+            ).copy(standalone = true),
         ) + browse,
     )
 

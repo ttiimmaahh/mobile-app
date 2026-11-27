@@ -26,18 +26,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.LocalFloatingBarsState
+import io.music_assistant.client.ui.utils.collapseFraction
+import io.music_assistant.client.ui.utils.floatingBarsBottomMargin
 import io.music_assistant.client.ui.utils.glassBackground
 import io.music_assistant.client.ui.utils.glassSource
 
@@ -52,23 +60,27 @@ fun FloatingBar(
     content: @Composable (expanded: Boolean, contentPadding: PaddingValues) -> Unit,
 ) {
     val area = LocalDeviceChrome.current.verticalBarArea
-    val capsule = area != null && !expanded
+    // The floating bars of the compact layout place the capsule by themselves (see inFloatingRow).
+    val floatingBars = LocalFloatingBarsState.current
+    val capsule = (area != null || floatingBars != null) && !expanded
     val clip by animateDpAsState(
         when {
             expanded -> 0.dp
-            area != null -> CAPSULE_CORNER
+            area != null || floatingBars != null -> CAPSULE_CORNER
             else -> 16.dp
         },
     )
-    val padding by animateDpAsState(if (expanded || area != null) 0.dp else 8.dp)
-    val capsuleStart by animateDpAsState(if (capsule) CAPSULE_START + safeStartInset() else 0.dp)
+    val padding by animateDpAsState(if (expanded || area != null || floatingBars != null) 0.dp else 8.dp)
+    val capsuleStart by animateDpAsState(if (area != null && capsule) CAPSULE_START + safeStartInset() else 0.dp)
     val capsuleEnd by animateDpAsState(if (area != null && capsule) area.trailingInset + CAPSULE_STRIP_GAP else 0.dp)
     val bottomInset = WindowInsets.systemBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
     val capsuleBottom by animateDpAsState(if (area != null && capsule) maxOf(area.bottom, bottomInset) else 0.dp)
     val shape = RoundedCornerShape(clip)
 
+    val collapse = floatingBars?.collapseFraction()
     Surface(
         modifier = Modifier
+            .then(collapse?.takeUnless { expanded }?.let { Modifier.inFloatingRow(it) } ?: Modifier)
             .testTag(FloatingBarSemantics.TAG)
             .padding(PaddingValues(padding))
             .padding(start = capsuleStart, end = capsuleEnd, bottom = capsuleBottom)
@@ -103,6 +115,35 @@ fun FloatingBar(
 private fun safeStartInset(): Dp = WindowInsets.safeDrawing.only(WindowInsetsSides.Start)
     .asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
 
+/**
+ * Places the capsule of the compact layout between the side margins, above the row of the floating bars while
+ * they are expanded and in the row, between the tab capsule and the Search button, while they are collapsed.
+ * The bar reports the height of the expanded state at any time, so the content does not move while the row
+ * collapses.
+ */
+@Composable
+private fun Modifier.inFloatingRow(collapse: State<Float>): Modifier {
+    val bottomMargin = floatingBarsBottomMargin()
+    return layout { measurable, constraints ->
+        val fraction = collapse.value
+        val side = FloatingBarsMetrics.SideMargin.roundToPx()
+        val gap = FloatingBarsMetrics.Gap.roundToPx()
+        val rowHeight = FloatingBarsMetrics.RowHeight.roundToPx()
+        val start = lerp(side, side + FloatingBarsMetrics.CollapsedTabWidth.roundToPx() + gap, fraction)
+        val end = lerp(side, side + rowHeight + gap, fraction)
+        val width = (constraints.maxWidth - start - end).coerceAtLeast(0)
+        val placeable = measurable.measure(
+            Constraints(minWidth = width, maxWidth = width, maxHeight = constraints.maxHeight),
+        )
+        val margin = bottomMargin.roundToPx()
+        val expandedOffset = margin + rowHeight + gap
+        val height = expandedOffset + if (placeable.height > 0) FloatingCapsule.Height.roundToPx() else 0
+        layout(constraints.maxWidth, height) {
+            placeable.place(start, height - lerp(expandedOffset, margin, fraction) - placeable.height)
+        }
+    }
+}
+
 private val CAPSULE_CORNER = FloatingCapsule.Height / 2
 private val CAPSULE_START = 16.dp
 
@@ -129,7 +170,7 @@ fun FloatingBarLayout(
                 content(PaddingValues(bottom = floatingBarHeightDp))
 
                 // The glass capsule needs no scrim.
-                if (LocalDeviceChrome.current.verticalBarArea == null) {
+                if (LocalDeviceChrome.current.verticalBarArea == null && LocalFloatingBarsState.current == null) {
                     FloatingBarShadow(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -170,11 +211,19 @@ private fun FloatingBarShadow(modifier: Modifier) {
  * it, the vertical inset 17.5%, and the inset at the ends twice that, because a square needs more room inside a
  * semicircular end. The artwork keeps the 8 dp corners of `MediaArtwork`.
  */
+private const val ARTWORK_RATIO = 0.65f
+private const val VERTICAL_INSET_RATIO = 0.175f
+
 internal object FloatingCapsule {
     val Height = 72.dp
-    val ArtworkSize = Height * 0.65f
-    val VerticalInset = Height * 0.175f
-    val EndInset = VerticalInset * 2
+    val ArtworkSize = artworkSize(Height)
+    val VerticalInset = Height * VERTICAL_INSET_RATIO
+    val EndInset = endInset(Height)
+
+    // The capsule in the row of the floating bars is lower, with the same proportions.
+    fun artworkSize(height: Dp) = height * ARTWORK_RATIO
+
+    fun endInset(height: Dp) = height * VERTICAL_INSET_RATIO * 2
 
     // Between the artwork and the text.
     val ArtworkTextGap = 12.dp

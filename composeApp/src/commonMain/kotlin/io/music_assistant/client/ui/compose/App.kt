@@ -47,6 +47,7 @@ import io.music_assistant.client.ui.theme.ThemeViewModel
 import io.music_assistant.client.ui.theme.isDark
 import io.music_assistant.client.ui.utils.DeviceChrome
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.LocalFloatingGlassBars
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_ok
 import musicassistantclient.composeapp.generated.resources.background_usage_dialog_dismiss
@@ -84,11 +85,12 @@ private fun AppLifecycleObserver() {
 
 /**
  * The app root. [deviceChrome] is the window geometry that the platform reports (see [DeviceChrome]).
- * Only iOS gives one.
+ * Only iOS gives one. [floatingGlassBars] floats the bottom bars of the compact layout over the content as glass
+ * (see [LocalFloatingGlassBars]). Only iOS passes true.
  */
 @OptIn(KoinExperimentalAPI::class)
 @Composable
-fun App(deviceChrome: DeviceChrome = DeviceChrome.None) {
+fun App(deviceChrome: DeviceChrome = DeviceChrome.None, floatingGlassBars: Boolean = false) {
     AppLifecycleObserver()
     val themeViewModel = koinViewModel<ThemeViewModel>()
     val theme = themeViewModel.theme.collectAsStateWithLifecycle(ThemeSetting.FollowSystem)
@@ -106,7 +108,10 @@ fun App(deviceChrome: DeviceChrome = DeviceChrome.None) {
                     .background(MaterialTheme.colorScheme.background)
                     .dismissKeyboardOnTap(),
             ) {
-                CompositionLocalProvider(LocalDeviceChrome provides deviceChrome) {
+                CompositionLocalProvider(
+                    LocalDeviceChrome provides deviceChrome,
+                    LocalFloatingGlassBars provides floatingGlassBars,
+                ) {
                     ProvideGrantedScopes {
                         ProvideDislikeSupport {
                             ProvidePlayMediaSupport {

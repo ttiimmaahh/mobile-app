@@ -64,7 +64,7 @@ fun MainViewController() = ComposeUIViewController(
     configure = { bootstrapKmp() },
 ) {
     // The probe in ContentView.swift reports the window geometry through the bridge.
-    App(deviceChrome = DeviceChromeBridge.deviceChrome)
+    App(deviceChrome = DeviceChromeBridge.deviceChrome, floatingGlassBars = true)
 }
 
 private fun cleanupStaleLogFile() {

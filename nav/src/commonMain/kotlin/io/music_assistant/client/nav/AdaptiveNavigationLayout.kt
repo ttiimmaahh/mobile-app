@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -80,12 +81,17 @@ import androidx.navigation3.runtime.NavKey
 import androidx.window.core.layout.WindowSizeClass
 import compose.icons.TablerIcons
 import compose.icons.tablericons.GripVertical
+import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.LocalFloatingBarsState
+import io.music_assistant.client.ui.utils.LocalFloatingGlassBars
 import io.music_assistant.client.ui.utils.ProvideGlass
 import io.music_assistant.client.ui.utils.VerticalBarArea
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.ui.utils.fadingEdges
+import io.music_assistant.client.ui.utils.floatingBarsBottomMargin
 import io.music_assistant.client.ui.utils.glassBackground
+import io.music_assistant.client.ui.utils.rememberFloatingBarsState
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableColumn
 
@@ -124,21 +130,28 @@ fun AdaptiveNavigationBarLayout(
         }
     }
 
-    // The vertical bar and the floating player are glass capsules over the content, on iPhone Duo only.
-    ProvideGlass(enabled = LocalDeviceChrome.current.verticalBarArea != null) {
-        AdaptiveNavigationBarLayoutContent(
-            appName = appName,
-            sections = sections,
-            trailingItem = trailingItem,
-            showNavigation = showNavigation,
-            drawerState = drawerState,
-            navigationBarHeight = navigationBarHeight,
-            maxNavigationBarItems = maxNavigationBarItems,
-            menuLabel = menuLabel,
-            moreLabel = moreLabel,
-            editState = editState,
-            content = content,
-        )
+    // The bars and the floating player are glass capsules over the content, on iPhone Duo and where the
+    // platform asks for floating bars.
+    ProvideGlass(enabled = LocalDeviceChrome.current.verticalBarArea != null || LocalFloatingGlassBars.current) {
+        // A window with a vertical bar area (iPhone Duo) has its own bars, and the rail has none.
+        val floatingBars = LocalFloatingGlassBars.current && LocalDeviceChrome.current.verticalBarArea == null &&
+            !WindowClass.isWide()
+        val floatingBarsState = rememberFloatingBarsState()
+        CompositionLocalProvider(LocalFloatingBarsState provides floatingBarsState.takeIf { floatingBars }) {
+            AdaptiveNavigationBarLayoutContent(
+                appName = appName,
+                sections = sections,
+                trailingItem = trailingItem,
+                showNavigation = showNavigation,
+                drawerState = drawerState,
+                navigationBarHeight = navigationBarHeight,
+                maxNavigationBarItems = maxNavigationBarItems,
+                menuLabel = menuLabel,
+                moreLabel = moreLabel,
+                editState = editState,
+                content = content,
+            )
+        }
     }
 }
 
@@ -169,6 +182,9 @@ private fun AdaptiveNavigationBarLayoutContent(
     }
 
     val verticalBarArea = LocalDeviceChrome.current.verticalBarArea
+    // Null unless the compact layout floats its bars (see AdaptiveNavigationBarLayout). The state only changes the
+    // padding, a modifier and the bars, never where the content sits.
+    val floatingBarsState = LocalFloatingBarsState.current
     val noRoomForBar = verticalBarArea?.let { verticalBarCapacity(it) == 0 } == true
     // Across a vertical fold the rail takes the left page and the content the right one.
     val fold = LocalDeviceChrome.current.foldRegion
@@ -239,7 +255,12 @@ private fun AdaptiveNavigationBarLayoutContent(
                     }
                 },
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // The floating bars collapse and expand with the scrolling of any screen below.
+                        .then(floatingBarsState?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),
+                ) {
                     // Reserve the real system navigation-bar inset so the chrome reflows when it is
                     // shown/hidden (edge-to-edge). Zero when hidden or on devices without a bottom bar.
                     val bottomInset = WindowInsets.navigationBars
@@ -252,6 +273,11 @@ private fun AdaptiveNavigationBarLayoutContent(
                             // An expanded player keeps its background under the strip and insets its content.
                             !showNavigation || showRail -> PaddingValues()
                             verticalBarArea != null -> PaddingValues(end = verticalBarArea.trailingInset)
+                            // The content runs under the floating bars and scrolls clear of them.
+                            floatingBarsState != null -> PaddingValues(
+                                bottom = FloatingBarsMetrics.RowHeight + FloatingBarsMetrics.Gap +
+                                    floatingBarsBottomMargin(),
+                            )
                             else -> PaddingValues(bottom = navigationBarHeight + bottomInset)
                         },
                         drawerIsOpeningOrOpen,
@@ -282,6 +308,10 @@ private fun AdaptiveNavigationBarLayoutContent(
                             items = barItems,
                             moreLabel = moreLabel,
                         )
+                    } else if (floatingBarsState != null) {
+                        if (showNavigation) {
+                            FloatingNavigationBar(items = barItems, state = floatingBarsState)
+                        }
                     } else if (showNavigation && !showRail) {
                         // Two concerns are split so icon placement doesn't depend on M3's inset handling:
                         //  - the wrapper Box (navigationBarHeight + bottomInset tall) paints the bar background
@@ -569,7 +599,7 @@ private val VerticalBarWidth = 56.dp
 private val DragHandleSize = 20.dp
 
 @Composable
-private fun RowScope.NavigationBarItem(item: NavigationItem) {
+internal fun RowScope.NavigationBarItem(item: NavigationItem) {
     NavigationBarItem(
         modifier = Modifier.clearAndSetSemantics {
             role = Role.Tab
@@ -607,7 +637,7 @@ private fun RowScope.NavigationBarItem(item: NavigationItem) {
 
 /** A dot on the bottom-end corner of the icon, ringed in the bar colour so it reads over the glyph. */
 @Composable
-private fun BoxScope.StatusBadge(color: Color) {
+internal fun BoxScope.StatusBadge(color: Color) {
     Box(
         modifier = Modifier
             .align(Alignment.BottomEnd)
@@ -640,6 +670,8 @@ data class NavigationItem(
     val id: String = label,
     /** Text for the vertical overflow menu. Null uses [label]. */
     val overflowLabel: String? = null,
+    /** In the floating glass bar, the item is a round button of its own beside the tab capsule. */
+    val standalone: Boolean = false,
 )
 
 fun <T : NavKey> MultiBackStack<T>.createNavigationItem(

@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import io.music_assistant.client.api.DeepLinkBus
@@ -144,9 +145,12 @@ import io.music_assistant.client.ui.compose.home.players.share.StopDeviceAudioIc
 import io.music_assistant.client.ui.compose.home.players.share.rememberDeviceAudioShareUi
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.inactive
+import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.FoldRegion
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.LocalFloatingBarsState
 import io.music_assistant.client.ui.utils.WindowClass
+import io.music_assistant.client.ui.utils.collapseFraction
 import io.music_assistant.client.utils.conditional
 import io.music_assistant.sendspin.api.PlayerState
 import kotlinx.coroutines.flow.Flow
@@ -318,9 +322,10 @@ fun PlayersPager(
         }
         val isWideScreen = WindowClass.isWide()
         val deviceChrome = LocalDeviceChrome.current
-        val glassCollapsed = !expanded && deviceChrome.verticalBarArea != null
+        val glassCollapsed = !expanded &&
+            (deviceChrome.verticalBarArea != null || LocalFloatingBarsState.current != null)
         // The wide capsule beside a vertical bar has a lyrics button, so it needs the lyrics before it expands.
-        val wideCapsule = glassCollapsed && isWideScreen
+        val wideCapsule = glassCollapsed && isWideScreen && deviceChrome.verticalBarArea != null
         val density = LocalDensity.current
         // The left edge of the pager in the window, for the page split. The pager stays in place while
         // its pages scroll, so a swipe between players does not change it. Measured only where the
@@ -1431,18 +1436,25 @@ private fun CollapsedPlayerPage(
     onLyricsClick: (() -> Unit)? = null,
 ) {
     val verticalBarArea = LocalDeviceChrome.current.verticalBarArea
+    // The floating bars of the compact layout: the capsule moves into their row while they are collapsed.
+    val floatingBars = LocalFloatingBarsState.current
+    val collapse = floatingBars?.collapseFraction()?.value ?: 0f
+    val inRow = collapse > 0.5f
+    val capsuleHeight = lerp(FloatingCapsule.Height, FloatingBarsMetrics.RowHeight, collapse)
+    val glass = verticalBarArea != null || floatingBars != null
     CompactPlayerItem(
-        // The glass capsule beside a vertical bar has the proportions of FloatingCapsule.
-        startPadding = if (verticalBarArea != null) FloatingCapsule.EndInset else 16.dp,
-        endPadding = if (verticalBarArea != null) {
-            FloatingCapsule.EndInset - FloatingCapsule.TrailingButtonMargin
+        // The glass capsule has the proportions of FloatingCapsule.
+        startPadding = if (glass) FloatingCapsule.endInset(capsuleHeight) else 16.dp,
+        endPadding = if (glass) {
+            FloatingCapsule.endInset(capsuleHeight) - FloatingCapsule.TrailingButtonMargin
         } else {
             16.dp
         },
-        artworkSize = if (verticalBarArea != null) FloatingCapsule.ArtworkSize else 48.dp,
-        textGap = if (verticalBarArea != null) FloatingCapsule.ArtworkTextGap else 16.dp,
-        modifier = if (verticalBarArea != null) {
-            Modifier.height(FloatingCapsule.Height)
+        artworkSize = if (glass) FloatingCapsule.artworkSize(capsuleHeight) else 48.dp,
+        textGap = if (glass) FloatingCapsule.ArtworkTextGap else 16.dp,
+        compact = inRow,
+        modifier = if (glass) {
+            Modifier.height(capsuleHeight)
         } else {
             Modifier.padding(top = 8.dp, bottom = 16.dp)
         },
@@ -1450,7 +1462,7 @@ private fun CollapsedPlayerPage(
         artworkIcon = DeviceAudioIcon.takeIf { playsDeviceAudio },
         colors = colors,
         playerAction = playerAction,
-        // The vertical bar already carries the player selection.
+        // The bars already carry the player selection.
         onSelectPlayer = if (isWideScreen && verticalBarArea == null) onSelectPlayer else null,
         // The wide capsule has the transport of the wide bar: shuffle, previous, next and repeat.
         showAdditionalControls = isWideScreen && verticalBarArea != null,
@@ -1458,7 +1470,7 @@ private fun CollapsedPlayerPage(
         chapterProgressEnabled = chapterProgressEnabled,
         livePositionFlow = livePositionFlow,
         // The wide row has grouping in its player chip; the capsule beside a vertical bar keeps the transport.
-        onGroup = onGroup.takeIf { verticalBarArea == null },
+        onGroup = onGroup.takeIf { !glass },
         onQueueClick = onQueueClick,
         onLyricsClick = onLyricsClick,
     )

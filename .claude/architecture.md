@@ -539,6 +539,21 @@ actual class PlatformFeature {
   `clearOfVerticalBar`. Every top app bar takes `topBarWindowInsets` (`ui/compose/nav/TopBarInsets.kt`) as its window insets, so the
   actions end before the strip while the background of the bar runs under it. `ItemHeader` also keeps its content
   clear of the strip while its colored wash reaches the window edge. Home, Search and the artist page work this way.
+  The compact layout on iOS floats its bottom bars as glass too, like Apple Music (`LocalFloatingGlassBars`,
+  `FloatingGlassBars.kt` in `ui-utils`). `App(floatingGlassBars = true)` turns it on, and only
+  `MainViewController` passes true, so Android and a test without the flag keep the Material 3 bar. A window with a
+  vertical bar area and a window with the navigation rail ignore it. `AdaptiveNavigationBarLayout` then draws
+  `FloatingNavigationBar`: a tab capsule at the leading side (the menu, Discover and the player selection) and the
+  item with `NavigationItem.standalone` (Search) as a round button of the same height at the trailing side. The
+  mini player (`FloatingBar`) is a glass capsule above that row, with the proportions of `FloatingCapsule`. The
+  content runs under the bars without a background, and the scaffold padding keeps the expanded bars clear (row,
+  gap and bottom inset, plus the player). A `NestedScrollConnection` on the content (`FloatingBarsState`) watches
+  every screen without consuming a scroll. A drag of 12 dp down collapses the row, a drag up or reaching the top
+  expands it, and a tap on the small capsule expands it. While collapsed, the tab capsule shows the icon of the
+  selected destination only, and the mini player moves into the row between the capsule and the Search button
+  with the artwork, the title and Play. `FloatingBar` always reports the height of the expanded state, so the
+  content does not move while the row collapses. Both read `LocalFloatingBarsState`, which is null where the bars
+  do not float. The animation (250 ms) is `collapseFraction`.
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom
