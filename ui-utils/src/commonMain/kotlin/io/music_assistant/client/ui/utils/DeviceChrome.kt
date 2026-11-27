@@ -31,6 +31,8 @@ data class FoldRegion(val start: Dp, val end: Dp)
  *   the hinge.
  * @property foldRegion null unless the window is partially folded along a vertical line.
  * @property horizontalFoldRegion null unless the window is partially folded along a horizontal line.
+ * @property tent true while the device stands on its long edges like a roof, partly folded, and the
+ *   person looks at the outer display, which is then sideways. The platform decides it from the hinge.
  */
 @Immutable
 data class DeviceChrome(
@@ -38,6 +40,7 @@ data class DeviceChrome(
     val pageSplit: FoldRegion? = null,
     val foldRegion: FoldRegion? = null,
     val horizontalFoldRegion: FoldRegion? = null,
+    val tent: Boolean = false,
 ) {
     companion object {
         /** The value for a window without a reported vertical bar, hinge or fold. */

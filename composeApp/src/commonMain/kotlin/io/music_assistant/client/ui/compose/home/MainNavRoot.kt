@@ -88,6 +88,7 @@ import io.music_assistant.client.ui.compose.home.players.PlayersPager
 import io.music_assistant.client.ui.compose.home.players.QueueDjViewModel
 import io.music_assistant.client.ui.compose.home.players.RemoteVolumeOverlay
 import io.music_assistant.client.ui.compose.home.players.SelectPlayerSheet
+import io.music_assistant.client.ui.compose.home.players.TentNowPlaying
 import io.music_assistant.client.ui.compose.home.players.contentDescription
 import io.music_assistant.client.ui.compose.home.players.iconRes
 import io.music_assistant.client.ui.compose.home.players.mainTransport
@@ -119,6 +120,7 @@ import io.music_assistant.client.ui.compose.search.GlobalSearchRequest
 import io.music_assistant.client.ui.compose.search.SearchScreen
 import io.music_assistant.client.ui.compose.search.SearchScreenState
 import io.music_assistant.client.ui.compose.search.SearchViewModel
+import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.utils.DataConnectionState
 import io.music_assistant.client.utils.SessionState
@@ -576,6 +578,17 @@ fun MainNavigationRoot(
                 data?.allPlayerData?.firstOrNull { it.playerId == id }?.player
             },
         )
+        // Over the app, not in its navigation, so closing it leaves every screen as it was.
+        if (LocalDeviceChrome.current.tent) {
+            TentNowPlaying(
+                state = playersState,
+                homeScreenViewModel = homeScreenViewModel,
+                actionsViewModel = playerActionsViewModel,
+                dspSettingsViewModel = dspSettingsViewModel,
+                providerViewModel = providerViewModel,
+                onSelectPlayer = { playerSheet = PlayerSheetStart.Players },
+            )
+        }
         ToastHost(toastState = toastState)
     }
 }

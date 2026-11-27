@@ -53,9 +53,17 @@ final class DeviceChromeProbeView: UIView {
     /// while the system moves the app to the other display.
     private var windowHasFoldableGeometry = false
 
+    /// The last hinge reading. A nil angle means that the hinge is unknown.
+    private var hingeAngle: CGFloat?
+    private var hingeFullyOpen = false
+    /// The tent state that the app follows, and the timer that waits for a change to settle.
+    private var tent = false
+    private var tentTimer: Timer?
+
     deinit {
         pollTimer?.invalidate()
         backupTimer?.invalidate()
+        tentTimer?.invalidate()
     }
 
     override func didMoveToWindow() {
@@ -64,6 +72,12 @@ final class DeviceChromeProbeView: UIView {
         stopBackupRead()
         published = nil
         windowHasFoldableGeometry = false
+        tentTimer?.invalidate()
+        tentTimer = nil
+        hingeAngle = nil
+        hingeFullyOpen = false
+        // A new window starts outside tent mode, until its hinge update arrives.
+        commitTent(false)
         guard window != nil else { return }
         if #available(iOS 27.1, *) {
             startObserving()
@@ -87,8 +101,12 @@ final class DeviceChromeProbeView: UIView {
     private func startObserving() {
         guard !observing else { return }
         observing = true
-        addInteraction(UIHingeInteraction { [weak self] _, _ in
-            self?.read(for: Self.changeReadSeconds)
+        addInteraction(UIHingeInteraction { [weak self] _, update in
+            guard let self else { return }
+            self.hingeAngle = update.hinge?.angle
+            self.hingeFullyOpen = update.hinge?.status == .fullyOpen
+            self.evaluateTent()
+            self.read(for: Self.changeReadSeconds)
         })
         registerForTraitChanges(
             UITraitCollection.systemTraitsAffectingVerticalBarEdge,
@@ -208,10 +226,55 @@ final class DeviceChromeProbeView: UIView {
         }
     }
 
+    /// Decides tent mode from the hinge and the display, and follows a change after it holds for
+    /// `TentMode.settleSeconds`. The thresholds are in `TentMode`.
+    private func evaluateTent() {
+        let wanted = wantedTent()
+        guard wanted != tent else {
+            tentTimer?.invalidate()
+            tentTimer = nil
+            return
+        }
+        guard tentTimer == nil else { return }
+        let timer = Timer(timeInterval: TentMode.settleSeconds, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.tentTimer = nil
+            let now = self.wantedTent()
+            if now != self.tent {
+                self.commitTent(now)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        tentTimer = timer
+    }
+
+    private func wantedTent() -> Bool {
+        guard let window else { return false }
+        let size = window.windowScene?.screen.bounds.size ?? window.bounds.size
+        return TentMode.isTent(
+            wasTent: tent,
+            onOuterDisplay: TentMode.isOuterDisplay(screenSize: size),
+            hingeAngle: hingeAngle,
+            hingeFullyOpen: hingeFullyOpen
+        )
+    }
+
+    /// Gives the state to Kotlin and asks the system to read the orientation mask again.
+    private func commitTent(_ value: Bool) {
+        guard value != tent else { return }
+        tent = value
+        TentState.shared.isTent = value
+        DeviceChromeBridge.shared.setTent(tent: value)
+        window?.windowScene?.windows.forEach {
+            $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+    }
+
     /// Gives Kotlin the parts of the geometry that changed.
     private func report() {
         guard let window, #available(iOS 27.1, *) else { return }
         let geometry = Geometry(window: window, traits: traitCollection)
+        evaluateTent()
         let last = published
         published = geometry
         // A window that never had a hinge or a vertical bar gets no backup read.

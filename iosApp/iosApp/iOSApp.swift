@@ -245,7 +245,8 @@ final class PhoneSceneDelegate: NSObject, UIWindowSceneDelegate {
     func supportedInterfaceOrientations(for windowScene: UIWindowScene) -> UIInterfaceOrientationMask {
         OrientationPolicy.mask(
             horizontalSizeClass: windowScene.traitCollection.horizontalSizeClass,
-            allowLandscape: UserDefaults.standard.bool(forKey: AppDelegate.allowLandscapeKey)
+            allowLandscape: UserDefaults.standard.bool(forKey: AppDelegate.allowLandscapeKey),
+            tent: TentState.shared.isTent
         )
     }
 }
