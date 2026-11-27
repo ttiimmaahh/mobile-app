@@ -1,11 +1,5 @@
 package io.music_assistant.client.ui.compose.nav
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
@@ -34,8 +30,8 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 import io.music_assistant.client.ui.utils.FoldRegion
+import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalInSplitPage
-import io.music_assistant.client.ui.utils.LocalReduceMotion
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.split_pick_item
 import org.jetbrains.compose.resources.stringResource
@@ -75,22 +71,20 @@ internal fun <T : Any> planPageSplit(entries: List<NavEntry<T>>): SplitPlan<T>? 
 }
 
 /**
- * Makes the padding of a page. The end strip (the vertical bar) belongs to the page on the left, the start edge
- * belongs to the page on the right, and each page keeps the top and the bottom. Null leaves [this] as it is.
+ * Makes the padding of a page. [SplitPage.LEFT] and [SplitPage.RIGHT] are physical sides, because the hinge is. The
+ * left page drops the padding of its physical right side and the right page the padding of its physical left side,
+ * so the strip of the vertical bar stays with the page on the trailing side. Each page keeps the top and the
+ * bottom. Null leaves [this] as it is.
  */
-fun PaddingValues.forSplitPage(page: SplitPage?, layoutDirection: LayoutDirection): PaddingValues = when (page) {
-    null -> this
-    SplitPage.LEFT -> PaddingValues(
-        start = calculateStartPadding(layoutDirection),
+fun PaddingValues.forSplitPage(page: SplitPage?, layoutDirection: LayoutDirection): PaddingValues {
+    page ?: return this
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    // In right-to-left the start side is the physical right side.
+    val dropStart = (page == SplitPage.RIGHT) == ltr
+    return PaddingValues(
+        start = if (dropStart) 0.dp else calculateStartPadding(layoutDirection),
         top = calculateTopPadding(),
-        end = 0.dp,
-        bottom = calculateBottomPadding(),
-    )
-
-    SplitPage.RIGHT -> PaddingValues(
-        start = 0.dp,
-        top = calculateTopPadding(),
-        end = calculateEndPadding(layoutDirection),
+        end = if (dropStart) calculateEndPadding(layoutDirection) else 0.dp,
         bottom = calculateBottomPadding(),
     )
 }
@@ -122,35 +116,37 @@ private class PageSplitScene<T : Any>(
     private val hinge: FoldRegion,
 ) : Scene<T> {
     // The list is the first entry. A detail is the second one, and only if the top entry is a detail.
+    // The hinge is measured from the physical left edge, so the pages are placed left to right whatever the layout
+    // direction is, and each page gets the direction of the app back. The item swaps at once: a popped entry that
+    // stays composed for a fade could still take a tap, and a fade would not follow a back gesture.
     override val content: @Composable () -> Unit = {
         val list = entries.first()
         val detail = entries.getOrNull(1)
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.width(hinge.start).fillMaxHeight()) {
-                CompositionLocalProvider(
-                    LocalSplitPage provides SplitPage.LEFT,
-                    LocalInSplitPage provides true,
-                ) { list.Content() }
-            }
-            Box(modifier = Modifier.fillMaxSize().padding(start = hinge.end)) {
-                CompositionLocalProvider(
-                    LocalSplitPage provides SplitPage.RIGHT,
-                    LocalInSplitPage provides true,
-                ) {
-                    val reduceMotion = LocalReduceMotion.current()
-                    AnimatedContent(
-                        targetState = detail,
-                        contentKey = { it?.contentKey },
-                        transitionSpec = {
-                            when {
-                                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
-                                else -> fadeIn() togetherWith fadeOut()
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        label = "pageSplitDetail",
-                    ) { shown ->
-                        shown?.Content() ?: SplitPlaceholder()
+        val direction = LocalLayoutDirection.current
+        val chrome = LocalDeviceChrome.current
+        // Only the page on the trailing side has the strip of the vertical bar.
+        val leftChrome = if (direction == LayoutDirection.Ltr) chrome.copy(verticalBarArea = null) else chrome
+        val rightChrome = if (direction == LayoutDirection.Ltr) chrome else chrome.copy(verticalBarArea = null)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.width(hinge.start).fillMaxHeight()) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides direction,
+                        LocalDeviceChrome provides leftChrome,
+                        LocalSplitPage provides SplitPage.LEFT,
+                        LocalInSplitPage provides true,
+                    ) { list.Content() }
+                }
+                Box(modifier = Modifier.fillMaxSize().padding(start = hinge.end)) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides direction,
+                        LocalDeviceChrome provides rightChrome,
+                        LocalSplitPage provides SplitPage.RIGHT,
+                        LocalInSplitPage provides true,
+                    ) {
+                        key(detail?.contentKey) {
+                            detail?.Content() ?: SplitPlaceholder()
+                        }
                     }
                 }
             }

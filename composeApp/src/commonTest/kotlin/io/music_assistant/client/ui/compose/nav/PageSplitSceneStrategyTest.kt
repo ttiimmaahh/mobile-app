@@ -124,6 +124,23 @@ class PageSplitSceneStrategyTest {
     }
 
     @Test
+    fun `in right to left the left page drops the start padding as its physical right side`() {
+        // The strip of the vertical bar is on the trailing side (physical left), so the left page keeps it.
+        val padding = PaddingValues(start = 1.dp, top = 2.dp, end = 3.dp, bottom = 4.dp)
+            .forSplitPage(SplitPage.LEFT, LayoutDirection.Rtl)
+        assertEquals(0.dp, padding.calculateStartPadding(LayoutDirection.Rtl))
+        assertEquals(3.dp, padding.calculateEndPadding(LayoutDirection.Rtl))
+    }
+
+    @Test
+    fun `in right to left the right page drops the end padding as its physical left side`() {
+        val padding = PaddingValues(start = 1.dp, top = 2.dp, end = 3.dp, bottom = 4.dp)
+            .forSplitPage(SplitPage.RIGHT, LayoutDirection.Rtl)
+        assertEquals(1.dp, padding.calculateStartPadding(LayoutDirection.Rtl))
+        assertEquals(0.dp, padding.calculateEndPadding(LayoutDirection.Rtl))
+    }
+
+    @Test
     fun `no page leaves the padding unchanged`() {
         val padding = PaddingValues(start = 1.dp, top = 2.dp, end = 3.dp, bottom = 4.dp)
         assertSame(padding, padding.forSplitPage(null, LayoutDirection.Ltr))
