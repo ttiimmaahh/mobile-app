@@ -57,6 +57,17 @@ class MultiBackStack<T : NavKey>(
         backstackAdder.add(backStacks[currentBackStack], element)
     }
 
+    /**
+     * Removes the entries above the last occurrence of [key] in the current back stack. Does
+     * nothing if [key] is not in it.
+     */
+    fun popAbove(key: T) {
+        val backStack = backStacks[currentBackStack]
+        val index = backStack.lastIndexOf(key)
+        if (index < 0) return
+        while (backStack.size > index + 1) backStack.removeAt(backStack.lastIndex)
+    }
+
     fun removeLastOrNull(): NavKey? {
         val backStack = backStacks[currentBackStack]
         return when {

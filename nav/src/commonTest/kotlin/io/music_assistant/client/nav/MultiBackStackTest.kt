@@ -52,6 +52,46 @@ class MultiBackStackTest {
         multiBackStack.resetCurrentBackStack(screenState)
         assertTrue(screenState.isReset)
     }
+
+    @Test
+    fun `popAbove removes the entries above the key`() {
+        val stack = mutableListOf(TestNavKey("list"), TestNavKey("a"), TestNavKey("b"))
+        MultiBackStack(listOf(stack)).popAbove(TestNavKey("list"))
+        assertEquals(listOf(TestNavKey("list")), stack)
+    }
+
+    @Test
+    fun `popAbove does nothing if the key is absent`() {
+        val stack = mutableListOf(TestNavKey("list"), TestNavKey("a"))
+        MultiBackStack(listOf(stack)).popAbove(TestNavKey("other"))
+        assertEquals(listOf(TestNavKey("list"), TestNavKey("a")), stack)
+    }
+
+    @Test
+    fun `popAbove does nothing if the key is on top`() {
+        val stack = mutableListOf(TestNavKey("list"), TestNavKey("a"))
+        MultiBackStack(listOf(stack)).popAbove(TestNavKey("a"))
+        assertEquals(listOf(TestNavKey("list"), TestNavKey("a")), stack)
+    }
+
+    @Test
+    fun `popAbove keeps everything up to the last occurrence`() {
+        val stack = mutableListOf(TestNavKey("x"), TestNavKey("a"), TestNavKey("x"), TestNavKey("b"), TestNavKey("c"))
+        MultiBackStack(listOf(stack)).popAbove(TestNavKey("x"))
+        assertEquals(listOf(TestNavKey("x"), TestNavKey("a"), TestNavKey("x")), stack)
+    }
+
+    @Test
+    fun `popAbove works on the current back stack only`() {
+        val home = mutableListOf(TestNavKey("home"), TestNavKey("h1"))
+        val library = mutableListOf(TestNavKey("list"), TestNavKey("a"))
+        val multiBackStack = MultiBackStack(listOf(home, library))
+        multiBackStack.currentBackStack = 1
+        multiBackStack.popAbove(TestNavKey("list"))
+        multiBackStack.popAbove(TestNavKey("home"))
+        assertEquals(listOf(TestNavKey("list")), library)
+        assertEquals(listOf(TestNavKey("home"), TestNavKey("h1")), home)
+    }
 }
 
 private data class TestNavKey(val id: String) : NavKey
