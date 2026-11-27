@@ -313,7 +313,7 @@ actual class PlatformFeature {
   throttles updates to one a second. `KmpHelper.observeLiveActivity` gives a `LiveActivityUpdate`: a content, or
   no content that is `isConfirmed` only once the session and the player list are ready. Before that, "no
   content" means "unknown" and ends nothing, because a process that an App Intent starts in the background needs
-  seconds to connect. A confirmed absence ends the activity after 1.5 s. An activity of the same player is
+  seconds to connect. A confirmed absence ends the activity after 1.5 s, or after 20 s while the app is in the background, because iOS lets the app start an activity again only from a foreground scene, and a track change or a session that wakes up can report no content for some seconds. A button command keeps the activity while it runs and for 5 s after it. An activity of the same player is
   updated whether it is active or stale, because iOS refuses a request from the background. A request waits
   for a foreground active scene (`UIScene.didActivateNotification`), is checked again after the awaits, and
   retries once after a refusal. A stale date is set while the app is in the background and plays (30 s after the
