@@ -95,8 +95,13 @@ internal const val LIVE_ACTIVITY_PAUSED_KEEP_MS = 10 * 60 * 1000L
 internal fun selectLiveActivityPlayer(input: LiveActivityInput): PlayerData? {
     if (!input.enabled || input.localPlaying) return null
     val data = input.selected ?: return null
-    val active = data.player.isPlaying || !data.player.isIdle
-    return data.takeIf { !it.isLocal && it.player.isAvailable && active && it.hasLiveActivityMedia() }
+    return data.takeIf { !it.isLocal && it.isShowable() }
+}
+
+/** The player is reachable, not stopped (idle), and has media to show. Local or remote. */
+internal fun PlayerData.isShowable(): Boolean {
+    val active = player.isPlaying || !player.isIdle
+    return player.isAvailable && active && hasLiveActivityMedia()
 }
 
 private fun PlayerData.hasLiveActivityMedia(): Boolean = when (externalSource) {

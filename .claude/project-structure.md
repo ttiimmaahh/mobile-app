@@ -107,6 +107,9 @@ iosApp/LiveActivity/                                   # Live Activity: attribut
                                                        #   App Intents (shared), LiveActivityCoordinator, command handler, thumbnail
 iosApp/LiveActivityExtension/                          # Widget extension target `LiveActivityExtension`: Lock Screen and Dynamic Island UI
                                                        #   (bundle id `<app id>.LiveActivity`, embedded in the app)
+iosApp/Widgets/                                        # Now Playing widgets, app side: snapshot format and store (shared with the extension and the tests),
+                                                       #   widget App Intents (shared), WidgetSnapshotWriter, command handler. The widget view is
+                                                       #   `LiveActivityExtension/NowPlayingWidget.swift`. Needs `MA_WIDGETS = YES`.
 
 composeApp/src/iosMain/
 └── kotlin/.../di/KmpHelper.kt                         # iOS bridge (audiobooks, radio, search, artwork, deep links)

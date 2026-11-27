@@ -14,7 +14,9 @@ import io.music_assistant.client.data.factory.PlayerFactory
 import io.music_assistant.client.data.factory.QueueFactory
 import io.music_assistant.client.data.liveactivity.LiveActivityInput
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
+import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
 import io.music_assistant.client.data.liveactivity.liveActivityFlow
+import io.music_assistant.client.data.liveactivity.nowPlayingWidgetFlow
 import io.music_assistant.client.data.model.client.ImageType
 import io.music_assistant.client.data.model.client.Player
 import io.music_assistant.client.data.model.client.PlayerData
@@ -472,6 +474,28 @@ class MainDataSource(
         }
         combine(content, ready) { value, isReady -> LiveActivityUpdate(value, isConfirmed = value != null || isReady) }
             .distinctUntilChanged()
+    }
+
+    /**
+     * What the iOS Now Playing widgets show: the selected player of the app, local or remote,
+     * paused included. A missing content only counts as an answer once the session and the
+     * player list are ready, like [liveActivityContent]. Cold, so only a collector (iOS) pays
+     * for it. See `nowPlayingWidgetFlow`.
+     */
+    val nowPlayingWidgetContent: Flow<NowPlayingWidgetUpdate> by lazy {
+        val content = nowPlayingWidgetFlow(
+            selected = combine(_playersData, _selectedPlayerId) { state, id ->
+                id?.let { (state as? DataState.Data)?.data?.byId(it) }
+            },
+            positionTracker = positionTracker,
+            chapterProgressEnabled = { userPreferences.isChapterProgressEnabled },
+        )
+        val ready = combine(apiClient.isReadyForCommands, _playersData) { connected, players ->
+            connected && players is DataState.Data
+        }
+        combine(content, ready) { value, isReady ->
+            NowPlayingWidgetUpdate(value, isConfirmed = value != null || isReady)
+        }.distinctUntilChanged()
     }
 
     /** Cycle the session to the next eligible player (notification "switch player" action). */

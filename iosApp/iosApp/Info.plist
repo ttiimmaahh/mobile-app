@@ -66,6 +66,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>MAAppGroup</key>
+	<string>$(MA_APP_GROUP_VALUE)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ma-preflight._tcp</string>

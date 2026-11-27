@@ -3,7 +3,7 @@
 # script runs only for an Xcode Cloud workflow (for example a personal TestFlight).
 #
 # Workflow environment variables (see iosApp/Configuration/Config.xcconfig):
-#   MA_TEAM_ID, MA_BUNDLE_ID, MA_CARPLAY (YES/NO). Signing is always Automatic here,
+#   MA_TEAM_ID, MA_BUNDLE_ID, MA_CARPLAY and MA_WIDGETS (YES/NO). Signing is always Automatic here,
 #   because Xcode Cloud manages the certificates and profiles.
 set -eu
 
@@ -45,6 +45,7 @@ fi
   [ -n "${MA_TEAM_ID:-}" ] && echo "MA_TEAM_ID = $MA_TEAM_ID"
   [ -n "${MA_BUNDLE_ID:-}" ] && echo "MA_BUNDLE_ID = $MA_BUNDLE_ID"
   [ -n "${MA_CARPLAY:-}" ] && echo "MA_CARPLAY = $MA_CARPLAY"
+  [ -n "${MA_WIDGETS:-}" ] && echo "MA_WIDGETS = $MA_WIDGETS"
   true
 } > "$LOCAL_XCCONFIG"
 cat "$LOCAL_XCCONFIG"

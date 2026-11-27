@@ -23,6 +23,15 @@ EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
 //   MA_SIGNING_STYLE   Manual (default, the official App Store profile) or Automatic.
 //                      Only the Release configuration uses it; Debug is always Automatic.
 //                      Xcode Cloud needs Automatic.
+//   MA_PERSONAL_TEAM   NO (default) or YES. YES signs for a free Personal Team, which cannot sign
+//                      the CarPlay, Siri and Associated Domains entitlements, so the app then has
+//                      no entitlements but the App Group of MA_WIDGETS.
+//   MA_WIDGETS         NO (default) or YES. YES builds the Now Playing widgets with an App Group
+//                      (MA_APP_GROUP_ID) that the app and the widget extension share. The App ID
+//                      of the app and of the extension need the App Group capability, and the
+//                      official release profiles have none yet, so this is off by default. With
+//                      NO the widget extension still builds, but it has no data and the app writes
+//                      none: the widget shows "Not playing".
 TEAM_ID = $(MA_TEAM_ID:default=GUYFAK8DC6)
 DEVELOPMENT_TEAM = $(TEAM_ID)
 APP_BUNDLE_ID = $(MA_BUNDLE_ID:default=io.music-assistant.mobile-client)
@@ -32,9 +41,32 @@ PRODUCT_BUNDLE_IDENTIFIER = $(APP_BUNDLE_ID)
 MA_LIVE_ACTIVITY_BUNDLE_ID = $(APP_BUNDLE_ID).LiveActivity
 APP_NAME = MusicAssistantClient
 
-MA_ENTITLEMENTS_YES = iosApp/CarPlay.entitlements
-MA_ENTITLEMENTS_NO = iosApp/NoCarPlay.entitlements
-MA_APP_ENTITLEMENTS = $(MA_ENTITLEMENTS_$(MA_CARPLAY:default=YES))
+// The entitlement file of the app is composed from MA_CARPLAY, MA_PERSONAL_TEAM and MA_WIDGETS:
+//   store team      CarPlay[Widgets].entitlements or NoCarPlay[Widgets].entitlements
+//   personal team   AppGroup.entitlements with MA_WIDGETS = YES, none without
+// Every file with "Widgets" or "AppGroup" in its name adds the App Group of MA_APP_GROUP_ID.
+MA_ENTITLEMENTS_CARPLAY_YES = iosApp/CarPlay
+MA_ENTITLEMENTS_CARPLAY_NO = iosApp/NoCarPlay
+MA_ENTITLEMENTS_WIDGETS_YES = Widgets
+MA_ENTITLEMENTS_WIDGETS_NO =
+MA_STORE_TEAM_ENTITLEMENTS = $(MA_ENTITLEMENTS_CARPLAY_$(MA_CARPLAY:default=YES))$(MA_ENTITLEMENTS_WIDGETS_$(MA_WIDGETS:default=NO)).entitlements
+MA_PERSONAL_TEAM_ENTITLEMENTS_YES = iosApp/AppGroup.entitlements
+MA_PERSONAL_TEAM_ENTITLEMENTS_NO =
+MA_TEAM_ENTITLEMENTS_NO = $(MA_STORE_TEAM_ENTITLEMENTS)
+MA_TEAM_ENTITLEMENTS_YES = $(MA_PERSONAL_TEAM_ENTITLEMENTS_$(MA_WIDGETS:default=NO))
+MA_APP_ENTITLEMENTS = $(MA_TEAM_ENTITLEMENTS_$(MA_PERSONAL_TEAM:default=NO))
+
+// The widget extension has no entitlements without the widgets, and the App Group with them.
+MA_EXTENSION_ENTITLEMENTS_YES = iosApp/AppGroup.entitlements
+MA_EXTENSION_ENTITLEMENTS_NO =
+MA_EXTENSION_ENTITLEMENTS = $(MA_EXTENSION_ENTITLEMENTS_$(MA_WIDGETS:default=NO))
+
+// The App Group, and the Info.plist value (MAAppGroup) that tells the app and the extension
+// whether the widgets are on. It is empty with MA_WIDGETS = NO, and the code then does nothing.
+MA_APP_GROUP_ID = group.$(APP_BUNDLE_ID)
+MA_APP_GROUP_VALUE_YES = $(MA_APP_GROUP_ID)
+MA_APP_GROUP_VALUE_NO =
+MA_APP_GROUP_VALUE = $(MA_APP_GROUP_VALUE_$(MA_WIDGETS:default=NO))
 
 MA_RELEASE_SIGNING = $(MA_SIGNING_STYLE:default=Manual)
 MA_SIGN_STYLE_Manual = Manual

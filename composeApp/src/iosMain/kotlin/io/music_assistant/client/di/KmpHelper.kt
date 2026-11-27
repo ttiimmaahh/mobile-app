@@ -22,6 +22,7 @@ import io.music_assistant.client.data.NowPlayingTransport
 import io.music_assistant.client.data.executeLocalPlayerDispatch
 import io.music_assistant.client.data.liveactivity.LiveActivityCommand
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
+import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.QueueOption
@@ -352,6 +353,40 @@ object KmpHelper : KoinComponent {
         playerId: String,
         command: LiveActivityCommand,
         completion: (Boolean) -> Unit,
+    ) = sendPlayerCommand(playerId, command, allowLocal = false, completion)
+
+    /**
+     * Subscribe to the Now Playing widgets: the selected player of the app, local or remote,
+     * paused included. Replays on subscribe. An update without content means "nothing
+     * playing" only if it [NowPlayingWidgetUpdate.isConfirmed]. A position is only sent again
+     * after a seek or a pause, because the widget derives it from the anchor.
+     */
+    fun observeNowPlayingWidget(onChanged: (NowPlayingWidgetUpdate) -> Unit): Cancellable {
+        val job = mainScope.launch {
+            mainDataSource.nowPlayingWidgetContent.collect { onChanged(it) }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    /**
+     * A button of a Now Playing widget, from an `AudioPlaybackIntent` that may run in a process
+     * that just started. Like [sendLiveActivityCommand], but the built-in player of the device
+     * is a valid target too: it takes the local command path (`MainDataSource.playerAction`),
+     * the one that the lock screen buttons and CarPlay use, which owns the optimistic state,
+     * the hold of the audio and the offline queue. That path does not report back, so for the
+     * local player [completion] only means that the command was handed over.
+     */
+    fun sendWidgetCommand(
+        playerId: String,
+        command: LiveActivityCommand,
+        completion: (Boolean) -> Unit,
+    ) = sendPlayerCommand(playerId, command, allowLocal = true, completion)
+
+    private fun sendPlayerCommand(
+        playerId: String,
+        command: LiveActivityCommand,
+        allowLocal: Boolean,
+        completion: (Boolean) -> Unit,
     ) {
         mainScope.launch {
             val taken = try {
@@ -361,14 +396,21 @@ object KmpHelper : KoinComponent {
                     // `Data`, not `Stale`: after a reconnect the list is the server's again.
                     val players = mainDataSource.playersData.first { it is DataState.Data }
                     val target = (players as? DataState.Data)?.data?.byId(playerId)
-                        // The activity shows a remote player. Never turn a tap into a local command.
-                        ?.takeIf { !it.isLocal && it.player.isAvailable }
-                    target?.let { mainDataSource.sendRemotePlayerAction(it, command.toPlayerAction(it)) }
+                        // The Live Activity shows a remote player. Never turn a tap into a local command.
+                        ?.takeIf { (allowLocal || !it.isLocal) && it.player.isAvailable }
+                    when {
+                        target == null -> false
+                        target.isLocal -> {
+                            mainDataSource.playerAction(target, command.toPlayerAction(target))
+                            true
+                        }
+                        else -> mainDataSource.sendRemotePlayerAction(target, command.toPlayerAction(target))
+                    }
                 } ?: false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log.w(e) { "Live Activity command $command failed" }
+                log.w(e) { "Player command $command failed" }
                 false
             }
             completion(taken)

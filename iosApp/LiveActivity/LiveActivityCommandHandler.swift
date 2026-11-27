@@ -65,7 +65,7 @@ enum PlaybackPlayerIdMap {
     }
 }
 
-private extension PlaybackCommandKind {
+extension PlaybackCommandKind {
     var kotlinCommand: LiveActivityCommand {
         switch self {
         case .togglePlayback: return .togglePlayback

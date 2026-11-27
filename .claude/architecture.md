@@ -350,6 +350,34 @@ actual class PlatformFeature {
   (`INFOPLIST_FILE`) from the extension plist and the build number of the app, with declared inputs and output.
   The widget strings are in the String Catalog `LiveActivityExtension/Localizable.xcstrings` (English only,
   for Lokalise to pick up later).
+- **Widgets (iOS)**: the Now Playing widgets (`NowPlayingWidget`, kind `NowPlaying`, in the `LiveActivityExtension`
+  target) show the player that the user selected in the app. They are Home Screen small and medium, and Lock
+  Screen circular, rectangular and inline. Unlike the Live Activity, they show the built-in player too. There
+  is no widget setting. The widgets need an App Group that the app and the extension share, and the official
+  release profiles have none. So the build setting `MA_WIDGETS` is `NO` by default. With `YES`, the entitlement
+  `group.<app id>` (`MA_APP_GROUP_ID`) goes on the app and the extension (`Config.xcconfig` composes the file
+  from `MA_CARPLAY`, `MA_PERSONAL_TEAM` and `MA_WIDGETS`), and Info.plist key `MAAppGroup` carries the id. It
+  is empty with `NO`, and then `WidgetSnapshotWriter` does nothing and the widget shows "Not playing".
+
+  `MainDataSource.nowPlayingWidgetContent` (`nowPlayingWidgetFlow`, `data/liveactivity/`) is cold. It maps the
+  selected player with `buildLiveActivityContent`, so queue items, external sources and the radio and long-form
+  rules are the same as in the Live Activity. A player shows if it is reachable, not idle and has media. There is
+  no paused timeout. Playback that just goes on is not a new value (`sameWidgetContent`), a seek, a pause or new
+  media is. `KmpHelper.observeNowPlayingWidget` gives `NowPlayingWidgetUpdate`, with the same `isConfirmed` rule.
+
+  `WidgetSnapshotWriter` (Swift, `iosApp/Widgets/`) writes `now-playing.json` (`NowPlayingSnapshot`) and a 300 px
+  cover JPEG into the group container. The cover comes through `NativeArtworkLoader`, changes only with the
+  media item, and older cover files are deleted. It calls `reloadTimelines` at most once every 2 s. The widget
+  never loads anything else. It derives the position from the anchor of the snapshot
+  (`ProgressView(timerInterval:)`), so playback needs no reload. A snapshot that says "playing" is shown as
+  paused 30 s after the expected end of the media, because a suspended app cannot write the next track. The
+  timeline has a second entry at that time. A tap opens `musicassistant://app/players?player=<id>`.
+
+  The buttons are `AudioPlaybackIntent`s (`WidgetPlaybackIntents.swift`) and run in the app process, through
+  `WidgetCommandRouter` and `WidgetCommandHandler`. `KmpHelper.sendWidgetCommand` has the wake and wait logic of
+  `sendLiveActivityCommand`. A remote player gets `sendRemotePlayerAction`. The built-in player gets
+  `MainDataSource.playerAction`, the path of the lock screen and CarPlay buttons. That path does not report
+  back, so the intent finishes when the command is handed over.
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not

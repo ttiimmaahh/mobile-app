@@ -181,6 +181,7 @@ To build with your own Apple developer account, set these values:
 | `MA_BUNDLE_ID` | The bundle identifier, for example `com.example.music-assistant` | `io.music-assistant.mobile-client` |
 | `MA_CARPLAY` | `YES` signs with the CarPlay audio entitlement. `NO` signs without it. | `YES` |
 | `MA_SIGNING_STYLE` | `Manual` or `Automatic`. Only the Release configuration uses it. | `Manual` |
+| `MA_WIDGETS` | `YES` builds the Now Playing widgets with an App Group (`group.<bundle id>`). Your App ID and the one of the widget extension need the App Group capability. `NO` signs without it, and the widgets show no data. | `NO` |
 
 Apple grants the CarPlay audio entitlement to each account on request. If your account does not have it, set `MA_CARPLAY = NO`.
 The Debug configuration always uses automatic signing. The Release configuration with `Manual` needs the "Music Assistant App Store" profile, so set `MA_SIGNING_STYLE = Automatic` for your own release builds.
