@@ -115,10 +115,15 @@ import io.music_assistant.client.ui.compose.search.GlobalSearchRequest
 import io.music_assistant.client.ui.compose.search.SearchScreen
 import io.music_assistant.client.ui.compose.search.SearchScreenState
 import io.music_assistant.client.ui.compose.search.SearchViewModel
+import io.music_assistant.client.ui.utils.ExpandFloatingBarsOn
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingBarsState
+import io.music_assistant.client.ui.utils.ResetScrollEdgeOn
+import io.music_assistant.client.ui.utils.TopScrollEdge
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.ui.utils.glassSource
+import io.music_assistant.client.ui.utils.trackFloatingBars
+import io.music_assistant.client.ui.utils.trackScrollEdge
 import io.music_assistant.client.utils.DataConnectionState
 import io.music_assistant.client.utils.SessionState
 import kotlinx.coroutines.delay
@@ -135,8 +140,10 @@ import musicassistantclient.composeapp.generated.resources.nav_discover
 import musicassistantclient.composeapp.generated.resources.nav_explore
 import musicassistantclient.composeapp.generated.resources.nav_library
 import musicassistantclient.composeapp.generated.resources.nav_menu
+import musicassistantclient.composeapp.generated.resources.nav_navigation_collapsed
 import musicassistantclient.composeapp.generated.resources.nav_search
 import musicassistantclient.composeapp.generated.resources.nav_settings
+import musicassistantclient.composeapp.generated.resources.nav_show_navigation
 import musicassistantclient.composeapp.generated.resources.nav_system
 import musicassistantclient.composeapp.generated.resources.not_connected_retry
 import musicassistantclient.composeapp.generated.resources.players_remote_volume_hint
@@ -469,6 +476,8 @@ fun MainNavigationRoot(
             drawerState = drawerState,
             menuLabel = stringResource(Res.string.nav_menu),
             moreLabel = stringResource(Res.string.cd_more),
+            expandLabel = stringResource(Res.string.nav_show_navigation),
+            collapsedLabel = stringResource(Res.string.nav_navigation_collapsed),
             onEdited = libraryCategoriesViewModel::onSidebarEdited,
             content = { scaffoldContentPadding, drawerOpen ->
                 // Beside a vertical bar the content runs under its strip, and the floating player keeps clear of
@@ -527,6 +536,8 @@ fun MainNavigationRoot(
                     BackHandler(playerExpanded) {
                         playerExpanded = !playerExpanded
                     }
+                    // A new screen starts at its top, so the floating bars start expanded.
+                    ExpandFloatingBarsOn(multiBackStack.currentEntryKey)
 
                     val entryProvider = mainNavEntryProvider(
                         when {
@@ -550,32 +561,40 @@ fun MainNavigationRoot(
                         goToSettings,
                     )
                     val tabRootKeys = backStacks.map { entryProvider(it.first()).contentKey }
-                    ConditionalBackNavDisplay(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            // The glass of the vertical bar and of the floating player blurs the screens.
-                            .glassSource()
-                            .background(MaterialTheme.colorScheme.background),
-                        entries = rememberDecoratedNavEntries(
-                            entryDecorators = listOf(
-                                rememberSaveableStateHolderNavEntryDecorator(),
-                                rememberViewModelStoreNavEntryDecorator(),
+                    ResetScrollEdgeOn(multiBackStack.currentEntryKey)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        ConditionalBackNavDisplay(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                // The glass of the vertical bar and of the floating player blurs the screens.
+                                .glassSource()
+                                // Only the screens move the floating bars, not the expanded player.
+                                .trackFloatingBars()
+                                .trackScrollEdge()
+                                .background(MaterialTheme.colorScheme.background),
+                            entries = rememberDecoratedNavEntries(
+                                entryDecorators = listOf(
+                                    rememberSaveableStateHolderNavEntryDecorator(),
+                                    rememberViewModelStoreNavEntryDecorator(),
+                                ),
+                                entries = multiBackStack.toEntries(entryProvider),
                             ),
-                            entries = multiBackStack.toEntries(entryProvider),
-                        ),
-                        transitionSpec = tabAwareTransitionSpec(
-                            tabRootKeys,
-                            defaultTransitionSpec(),
-                        ),
-                        popTransitionSpec = tabAwareTransitionSpec(
-                            tabRootKeys,
-                            defaultPopTransitionSpec(),
-                        ),
-                        onBack = {
-                            multiBackStack.removeLastOrNull()
-                        },
-                        backEnabled = !playerExpanded && !drawerOpen,
-                    )
+                            transitionSpec = tabAwareTransitionSpec(
+                                tabRootKeys,
+                                defaultTransitionSpec(),
+                            ),
+                            popTransitionSpec = tabAwareTransitionSpec(
+                                tabRootKeys,
+                                defaultPopTransitionSpec(),
+                            ),
+                            onBack = {
+                                multiBackStack.removeLastOrNull()
+                            },
+                            backEnabled = !playerExpanded && !drawerOpen,
+                        )
+                        // Soft band behind the status bar once the content has scrolled under it (glass layouts only).
+                        TopScrollEdge(modifier = Modifier.align(Alignment.TopCenter))
+                    }
                 }
             },
         )

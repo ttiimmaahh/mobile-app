@@ -36,7 +36,13 @@ private val LocalGlassState: ProvidableCompositionLocal<HazeState?> = compositio
 fun ProvideGlass(enabled: Boolean, content: @Composable () -> Unit) {
     // The state is kept while [enabled] changes, so the content below does not leave the composition.
     val state = remember { HazeState() }
-    CompositionLocalProvider(LocalGlassState provides state.takeIf { enabled }, content = content)
+    val edge = remember { ScrollEdgeState() }
+    CompositionLocalProvider(
+        LocalGlassState provides state.takeIf { enabled },
+        // The scroll edge effect belongs to the glass layouts and nowhere else.
+        LocalScrollEdge provides edge.takeIf { enabled },
+        content = content,
+    )
 }
 
 /**

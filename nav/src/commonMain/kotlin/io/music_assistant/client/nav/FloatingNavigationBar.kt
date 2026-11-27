@@ -31,12 +31,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.FloatingBarsState
-import io.music_assistant.client.ui.utils.collapseFraction
 import io.music_assistant.client.ui.utils.floatingBarsBottomMargin
 import io.music_assistant.client.ui.utils.glassBackground
 
@@ -47,10 +47,16 @@ import io.music_assistant.client.ui.utils.glassBackground
  * The mini player moves into the room between the two (see `FloatingBar`).
  */
 @Composable
-internal fun BoxScope.FloatingNavigationBar(items: List<NavigationItem>, state: FloatingBarsState) {
+internal fun BoxScope.FloatingNavigationBar(
+    items: List<NavigationItem>,
+    state: FloatingBarsState,
+    expandLabel: String,
+    collapsedLabel: String,
+) {
     val standalone = items.firstOrNull { it.standalone }
     val tabs = items.filterNot { it.standalone }
-    val collapse by state.collapseFraction()
+    val progress by state.progress
+    val tabFraction = FloatingBarsMetrics.tabFraction(progress)
 
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         BoxWithConstraints(
@@ -70,11 +76,13 @@ internal fun BoxScope.FloatingNavigationBar(items: List<NavigationItem>, state: 
             TabCapsule(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(lerp(expandedWidth, FloatingBarsMetrics.CollapsedTabWidth, collapse)),
+                    .width(lerp(expandedWidth, FloatingBarsMetrics.CollapsedTabWidth, tabFraction)),
                 tabs = tabs,
                 expandedWidth = expandedWidth,
-                collapse = collapse,
-                onExpand = { state.collapsed = false },
+                tabFraction = tabFraction,
+                onExpand = state::expand,
+                expandLabel = expandLabel,
+                collapsedLabel = collapsedLabel,
             )
             standalone?.let {
                 StandaloneButton(item = it, modifier = Modifier.align(Alignment.CenterEnd))
@@ -87,8 +95,10 @@ internal fun BoxScope.FloatingNavigationBar(items: List<NavigationItem>, state: 
 private fun TabCapsule(
     tabs: List<NavigationItem>,
     expandedWidth: Dp,
-    collapse: Float,
+    tabFraction: Float,
     onExpand: () -> Unit,
+    expandLabel: String,
+    collapsedLabel: String,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -97,40 +107,44 @@ private fun TabCapsule(
             .testTag(FloatingNavigationSemantics.TAB_CAPSULE_TAG)
             .glassBackground(CircleShape),
     ) {
-        if (collapse < 1f) {
+        // Only one of the two sets is there at any time, so a screen reader and a tap find one set of actions.
+        if (tabFraction < CROSSFADE_MIDDLE) {
             // Keeps its full width while the capsule shrinks, so the items do not squeeze. The capsule clips it.
             NavigationBar(
                 modifier = Modifier
                     .wrapContentWidth(Alignment.Start, unbounded = true)
                     .width(expandedWidth)
                     .height(FloatingBarsMetrics.RowHeight)
-                    .alpha(1f - collapse),
+                    .alpha(1f - tabFraction * 2),
                 containerColor = Color.Transparent,
                 windowInsets = WindowInsets(0, 0, 0, 0),
             ) {
-                tabs.forEach { NavigationBarItem(it) }
+                // A long label fades out before the rounded end of the capsule, instead of being cut at it.
+                tabs.forEach { NavigationBarItem(it, marqueeFade = LABEL_FADE) }
             }
-        }
-        if (collapse > 0f) {
-            // The menu button comes first and never is selected. With nothing selected (the Search button is),
-            // the first destination stands in.
-            val shown = tabs.firstOrNull { it.selected } ?: tabs.getOrElse(1) { tabs.first() }
+        } else {
+            // The selected destination, or the menu icon where none is selected (the Search button is).
+            val shown = tabs.firstOrNull { it.selected } ?: tabs.first()
             IconButton(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(FloatingBarsMetrics.CollapsedTabWidth)
-                    .alpha(collapse)
-                    .testTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG),
+                    .alpha(tabFraction * 2 - 1f)
+                    .testTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG)
+                    .semantics {
+                        contentDescription = expandLabel
+                        stateDescription = collapsedLabel
+                    },
                 onClick = onExpand,
             ) {
-                Icon(
-                    imageVector = shown.icon,
-                    contentDescription = shown.contentDescription ?: shown.label,
-                )
+                Icon(imageVector = shown.icon, contentDescription = null)
             }
         }
     }
 }
+
+private const val CROSSFADE_MIDDLE = 0.5f
+private val LABEL_FADE = 14.dp
 
 @Composable
 private fun StandaloneButton(item: NavigationItem, modifier: Modifier = Modifier) {

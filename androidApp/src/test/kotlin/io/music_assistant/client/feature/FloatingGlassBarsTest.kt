@@ -3,17 +3,23 @@ package io.music_assistant.client.feature
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -43,13 +49,17 @@ import io.music_assistant.client.ui.compose.home.FloatingBarSemantics
 import io.music_assistant.client.ui.compose.home.HomeScreenSemantics
 import io.music_assistant.client.ui.utils.DeviceChrome
 import io.music_assistant.client.ui.utils.FloatingBarsMetrics
+import io.music_assistant.client.ui.utils.ScrollEdgeSemantics
 import io.music_assistant.client.ui.utils.VerticalBarArea
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_pause
 import musicassistantclient.composeapp.generated.resources.media_action_next
 import musicassistantclient.composeapp.generated.resources.nav_discover
+import musicassistantclient.composeapp.generated.resources.nav_explore
 import musicassistantclient.composeapp.generated.resources.nav_menu
+import musicassistantclient.composeapp.generated.resources.nav_navigation_collapsed
 import musicassistantclient.composeapp.generated.resources.nav_search
+import musicassistantclient.composeapp.generated.resources.nav_show_navigation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,6 +85,7 @@ class FloatingGlassBarsTest {
 
     private var floatingGlassBars by mutableStateOf(true)
     private var deviceChrome by mutableStateOf(DeviceChrome.None)
+    private var reduceMotion by mutableStateOf(false)
 
     @Test
     fun `the bottom bar is a tab capsule, a Search button of its own and the player as a capsule above them`() {
@@ -123,13 +134,10 @@ class FloatingGlassBarsTest {
         }
         composeTestRule.onNode(inTabCapsule(hasText(PLAYER_NAME)), useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNode(inTabCapsule(hasContentDescription(Res.string.nav_search.get()))).assertDoesNotExist()
-        composeTestRule.onNode(
-            withinTag(
-                FloatingNavigationSemantics.STANDALONE_TAG,
-            ).and(hasContentDescription(Res.string.nav_search.get())),
-        )
-            .assertDoesNotExist()
-        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.STANDALONE_TAG).assertIsDisplayed()
+        // The button itself carries the label, not a descendant.
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.STANDALONE_TAG)
+            .assertIsDisplayed()
+            .assert(hasContentDescription(Res.string.nav_search.get()))
     }
 
     @Test
@@ -139,7 +147,7 @@ class FloatingGlassBarsTest {
 
     @Test
     fun `scrolling down collapses the row and scrolling up expands it`() {
-        playTrackAndOpenLongList()
+        openAlbums(LIST_SIZE)
         val expandedPlayer = bounds(FloatingBarSemantics.TAG)
         val expandedTabs = bounds(FloatingNavigationSemantics.TAB_CAPSULE_TAG)
 
@@ -157,7 +165,6 @@ class FloatingGlassBarsTest {
             tabs.width.value,
             TOLERANCE,
         )
-        assertTrue("The capsule is smaller than it was", tabs.width < expandedTabs.width)
         assertEquals("The player sits in the row", tabs.bottom.value, player.bottom.value, TOLERANCE)
         assertEquals("The player is as high as the row", ROW, player.height.value, TOLERANCE)
         assertEquals("The row keeps its place", expandedTabs.bottom.value, tabs.bottom.value, TOLERANCE)
@@ -181,11 +188,28 @@ class FloatingGlassBarsTest {
     }
 
     @Test
-    fun `a tap on the small tab capsule expands the row`() {
-        playTrackAndOpenLongList()
+    fun `the collapsed capsule says that it shows the navigation and that it is collapsed`() {
+        openAlbums(LIST_SIZE)
         scrollContent(up = true)
 
-        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).performClick()
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG)
+            .assert(hasContentDescription(Res.string.nav_show_navigation.get()))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Res.string.nav_navigation_collapsed.get(),
+                ),
+            )
+        // The tabs are not there to be announced or tapped while the capsule is collapsed.
+        composeTestRule.onNode(inTabCapsule(hasContentDescription(Res.string.nav_discover.get()))).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a touch on the small tab capsule expands the row`() {
+        openAlbums(LIST_SIZE)
+        scrollContent(up = true)
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).performTouchInput { click() }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
@@ -193,24 +217,169 @@ class FloatingGlassBarsTest {
     }
 
     @Test
-    fun `the content runs under the bars and its last item scrolls clear of them`() {
-        playTrackAndOpenLongList()
-        repeat(SCROLLS_TO_END) { scrollContent(up = true) }
-        // The row is collapsed now, and the content padding does not depend on it.
-        val barsTop =
-            minOf(bounds(FloatingBarSemantics.TAG).top, bounds(FloatingNavigationSemantics.TAB_CAPSULE_TAG).top)
-        val expandedBarsTop = composeTestRule.onRoot().getUnclippedBoundsInRoot().bottom -
-            (FloatingBarsMetrics.RowHeight + FloatingBarsMetrics.Gap * 2 + 72.dp)
+    fun `a list that does not scroll leaves the row expanded`() {
+        openAlbums(2)
 
-        val lastBottom = albumBottoms().max()
-        assertTrue("The last item ends at $lastBottom, the bars start at $barsTop", lastBottom <= barsTop)
-        assertTrue(
-            "The content keeps clear of the expanded bars too: $lastBottom, $expandedBarsTop",
-            lastBottom <= expandedBarsTop + TOLERANCE.dp,
+        scrollContent(up = true)
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+        composeTestRule.onNode(inTabCapsule(hasContentDescription(Res.string.nav_menu.get()))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a fling down collapses the row and a fling up expands it`() {
+        openAlbums(LIST_SIZE)
+
+        scrollContent(up = true, fling = true)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+
+        scrollContent(up = false, fling = true)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a short drag towards the top expands the row although the collapsing header takes the motion`() {
+        openAlbums(LIST_SIZE)
+        scrollContent(up = true)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+
+        // Past the touch slop, and far from the top of the list: the header slides back in first.
+        composeTestRule.onRoot().performTouchInput {
+            swipeDown(
+                startY = height * 0.25f,
+                endY = height * 0.25f + viewConfiguration.touchSlop + SHORT_DRAG_PX,
+                durationMillis = DRAG_MILLIS,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a new screen starts with the row expanded`() {
+        openAlbums(LIST_SIZE)
+        scrollContent(up = true)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.STANDALONE_TAG).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+        composeTestRule.onNode(inTabCapsule(hasContentDescription(Res.string.nav_menu.get()))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the bars never overlap while they collapse or expand`() {
+        openAlbums(LIST_SIZE)
+        composeTestRule.mainClock.autoAdvance = false
+
+        // A short drag just past the distance that collapses the row, so the animation is still to come.
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(
+                startY = height * 0.5f,
+                endY = height * 0.5f - viewConfiguration.touchSlop - COLLAPSE_DRAG_PX,
+                durationMillis = 30,
+            )
+        }
+        val collapsing = stepFramesAssertingDisjoint()
+        assertTrue("The bars were seen between the two states: $collapsing", collapsing.size > 2)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+
+        // The fling of the swipe has run out, or it would collapse the row again.
+        composeTestRule.mainClock.advanceTimeBy(FLING_SETTLE_MILLIS)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        val expanding = stepFramesAssertingDisjoint()
+        assertTrue("The bars were seen between the two states: $expanding", expanding.size > 2)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `reduced motion collapses at once`() {
+        reduceMotion = true
+        openAlbums(LIST_SIZE)
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(
+                startY = height * 0.5f,
+                endY = height * 0.5f - viewConfiguration.touchSlop - COLLAPSE_DRAG_PX,
+                durationMillis = 30,
+            )
+        }
+        repeat(REDUCED_MOTION_FRAMES) { composeTestRule.mainClock.advanceTimeByFrame() }
+
+        // A few frames are enough, where the animation takes about twenty.
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+        assertEquals(
+            FloatingBarsMetrics.CollapsedTabWidth.value,
+            bounds(FloatingNavigationSemantics.TAB_CAPSULE_TAG).width.value,
+            TOLERANCE,
         )
-        // Edge to edge: the first items reach the bottom bars, so the list is not cut above them.
-        scrollContent(up = false)
-        assertTrue("Items run under the bars", albumBottoms().max() > barsTop)
+    }
+
+    @Test
+    fun `the content runs under the bars and its last item scrolls clear of the expanded bars`() {
+        openAlbums(LIST_SIZE)
+        // The player when the row is expanded, with the margin of the production layout (12 dp at least).
+        val expandedPlayerTop = bounds(FloatingBarSemantics.TAG).top
+        val lastTile = hasContentDescription("Album \"Album ${"%02d".format(LIST_SIZE)}\"", substring = true)
+        repeat(MAX_SCROLLS) {
+            if (composeTestRule.onAllNodes(
+                    lastTile,
+                ).fetchSemanticsNodes().isEmpty()
+            ) {
+                    scrollContent(up = true, fling = true)
+                }
+        }
+        // The list is at its end now: one more drag moves nothing.
+        scrollContent(up = true)
+        composeTestRule.onNode(lastTile).assertExists()
+
+        val last = composeTestRule.onNode(lastTile).getUnclippedBoundsInRoot()
+        assertTrue(
+            "The last album ends at ${last.bottom}, the expanded player starts at $expandedPlayerTop",
+            last.bottom <= expandedPlayerTop,
+        )
+        // Edge to edge: the first items reach the bars, so the list is not cut above them.
+        repeat(MAX_SCROLLS) { scrollContent(up = false, fling = true) }
+        assertTrue("Items run under the bars", albumBottoms().max() > expandedPlayerTop)
+    }
+
+    @Test
+    fun `a soft band shows behind the status bar once the content has scrolled under it`() {
+        openAlbums(LIST_SIZE)
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertDoesNotExist()
+
+        scrollContent(up = true)
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertExists()
+
+        // Back at the top it is gone again.
+        repeat(MAX_SCROLLS) { scrollContent(up = false, fling = true) }
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the soft band shows beside a vertical bar area too`() {
+        openAlbums(LIST_SIZE)
+        deviceChrome = DeviceChrome(verticalBarArea = BAR)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertDoesNotExist()
+
+        scrollContent(up = true)
+
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertExists()
+    }
+
+    @Test
+    fun `without the flag there is no soft band`() {
+        floatingGlassBars = false
+        openAlbums(LIST_SIZE)
+
+        scrollContent(up = true)
+
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -264,17 +433,90 @@ class FloatingGlassBarsTest {
 
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.TAB_CAPSULE_TAG).assertDoesNotExist()
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.STANDALONE_TAG).assertDoesNotExist()
+        // The rail shows a destination (a closed drawer would not be displayed).
+        composeTestRule.onNodeWithText(Res.string.nav_explore.get()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "ar-w412dp-h915dp")
+    fun `in a right-to-left layout the player keeps clear of the tab capsule and the Search button`() {
+        openAlbums(LIST_SIZE)
+        scrollContent(up = true)
+
+        val tabs = bounds(FloatingNavigationSemantics.TAB_CAPSULE_TAG)
+        val search = bounds(FloatingNavigationSemantics.STANDALONE_TAG)
+        val player = bounds(FloatingBarSemantics.TAG)
+        // The tab capsule is at the leading side, which is the right one.
+        assertTrue("The tab capsule is right of the Search button", tabs.left > search.right)
+        assertTrue(
+            "The gap to the tab capsule: ${tabs.left} - ${player.right}",
+            tabs.left - player.right >= GAP - TOLERANCE.dp,
+        )
+        assertTrue(
+            "The gap to Search: ${player.left} - ${search.right}",
+            player.left - search.right >= GAP - TOLERANCE.dp,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h915dp")
+    fun `a narrow window keeps the title and the Play button in the collapsed capsule`() {
+        openAlbums(LIST_SIZE)
+        scrollContent(up = true)
+
+        val play = composeTestRule.onNode(inPlayer(hasContentDescription(Res.string.action_pause.get())))
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val title = composeTestRule.onNode(
+            inPlayer(hasContentDescription(TRACK_NAME, substring = true)),
+            useUnmergedTree = true,
+        )
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue("The Play target is at least 48 dp: ${play.width}", play.width >= 48.dp - TOLERANCE.dp)
+        assertTrue("The title has room: ${title.width}", title.width >= MIN_TITLE_DP.dp)
     }
 
     private val isAlbumTile = hasContentDescription("Album \"Album ", substring = true)
 
-    private fun scrollContent(up: Boolean) {
+    // A drag over a distance of the screen that scrolls a long list, or a quick one that ends in a fling.
+    private fun scrollContent(up: Boolean, fling: Boolean = false, settle: Boolean = true) {
         composeTestRule.onRoot().performTouchInput {
             val from = height * 0.65f
             val to = height * 0.25f
-            if (up) swipeUp(startY = from, endY = to) else swipeDown(startY = to, endY = from)
+            val millis = if (fling) FLING_MILLIS else DRAG_MILLIS
+            if (up) {
+                swipeUp(startY = from, endY = to, durationMillis = millis)
+            } else {
+                swipeDown(startY = to, endY = from, durationMillis = millis)
+            }
         }
-        composeTestRule.waitForIdle()
+        if (settle) composeTestRule.waitForIdle()
+    }
+
+    // Steps the clock frame by frame until the animation is over and checks the bars at each of them. Returns the
+    // widths of the tab capsule that it saw.
+    private fun stepFramesAssertingDisjoint(): Set<Int> {
+        val widths = mutableSetOf<Int>()
+        repeat(MAX_FRAMES) {
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.waitForIdle()
+            val rects = listOf(
+                FloatingNavigationSemantics.TAB_CAPSULE_TAG,
+                FloatingNavigationSemantics.STANDALONE_TAG,
+                FloatingBarSemantics.TAG,
+            ).map { tag ->
+                composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            }
+            val (tabs, search, player) = rects
+            if (tabs != null && search != null && player != null) {
+                assertTrue("The player $player overlaps the tab capsule $tabs", !player.overlaps(tabs))
+                assertTrue("The player $player overlaps the Search button $search", !player.overlaps(search))
+                assertTrue("The tab capsule $tabs overlaps the Search button $search", !tabs.overlaps(search))
+                widths += tabs.width.toInt()
+            }
+        }
+        return widths
     }
 
     // The bottom edges of the album tiles that are placed.
@@ -294,14 +536,16 @@ class FloatingGlassBarsTest {
             serviceClient,
             deviceChrome = { deviceChrome },
             floatingGlassBars = { floatingGlassBars },
+            reduceMotion = { reduceMotion },
         )
         home.clickOnMedia(album).clickPlay().assertPlayer(PLAYER_NAME, playing = true, item = TRACK_NAME)
         return home
     }
 
-    private fun playTrackAndOpenLongList(): HomePage {
+    // Plays a track, so the player shows, and opens the list of [count] albums.
+    private fun openAlbums(count: Int): HomePage {
         val home = playTrack()
-        val albums = (1..LIST_SIZE).map { ServerMediaItemFixtures.album(name = "Album %02d".format(it)) }
+        val albums = (1..count).map { ServerMediaItemFixtures.album(name = "Album %02d".format(it)) }
         serviceClient.addItems(*albums.toTypedArray())
         serviceClient.addToLibrary(*albums.toTypedArray())
         home.clickAlbums()
@@ -324,11 +568,21 @@ class FloatingGlassBarsTest {
         const val PLAYER_NAME = "Kitchen"
         const val TRACK_NAME = "Song"
         const val LIST_SIZE = 60
-        const val SCROLLS_TO_END = 12
+        const val MAX_SCROLLS = 30
         const val ROW = 64f
         const val MARGIN = 16f
         const val VERTICAL_BAR_WIDTH = 56f
         const val TOLERANCE = 1f
+        const val MIN_TITLE_DP = 56
+        const val FLING_MILLIS = 60L
+        const val DRAG_MILLIS = 400L
+        const val MAX_FRAMES = 40
+        const val SHORT_DRAG_PX = 40f
+        const val FLING_SETTLE_MILLIS = 3000L
+        const val REDUCED_MOTION_FRAMES = 8
+
+        const val COLLAPSE_DRAG_PX = 40f
+        val GAP = 8.dp
         val BAR = VerticalBarArea(trailingInset = 64.dp, top = 120.dp, bottom = 24.dp, end = 4.dp)
     }
 }

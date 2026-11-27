@@ -149,6 +149,8 @@ fun CompactPlayerItem(
     textGap: Dp = 16.dp,
     // The capsule in the row of the floating bars is too narrow for more than the title and Play.
     compact: Boolean = false,
+    // The artwork goes where there is no room for it beside the title.
+    showArtwork: Boolean = true,
 ) {
     val currentMedia = item.player.currentMedia
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
@@ -176,7 +178,8 @@ fun CompactPlayerItem(
             horizontalArrangement = Arrangement.Start,
         ) {
             // Album cover on the far left
-            Box(
+            if (showArtwork) {
+                Box(
                 modifier = Modifier
                     .size(artworkSize)
                     .clip(RoundedCornerShape(8.dp))
@@ -206,6 +209,7 @@ fun CompactPlayerItem(
                         tint = onPrimaryContainer.inactive(),
                     )
                 }
+            }
             }
 
             // Track info

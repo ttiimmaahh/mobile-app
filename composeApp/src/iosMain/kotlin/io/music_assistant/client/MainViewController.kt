@@ -25,6 +25,7 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.Foundation.writeToFile
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 import kotlin.native.Platform
 
 /**
@@ -64,7 +65,11 @@ fun MainViewController() = ComposeUIViewController(
     configure = { bootstrapKmp() },
 ) {
     // The probe in ContentView.swift reports the window geometry through the bridge.
-    App(deviceChrome = DeviceChromeBridge.deviceChrome, floatingGlassBars = true)
+    App(
+        deviceChrome = DeviceChromeBridge.deviceChrome,
+        floatingGlassBars = true,
+        reduceMotion = { UIAccessibilityIsReduceMotionEnabled() },
+    )
 }
 
 private fun cleanupStaleLogFile() {

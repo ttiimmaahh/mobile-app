@@ -14,10 +14,11 @@ import io.music_assistant.client.ui.utils.DeviceChrome
 fun launchApp(
     composeTestRule: ComposeContentTestRule,
     floatingGlassBars: () -> Boolean = { false },
+    reduceMotion: () -> Boolean = { false },
     deviceChrome: () -> DeviceChrome = { DeviceChrome.None },
 ): ConnectPage {
     composeTestRule.setContent {
-        App(deviceChrome = deviceChrome(), floatingGlassBars = floatingGlassBars())
+        App(deviceChrome = deviceChrome(), floatingGlassBars = floatingGlassBars(), reduceMotion = reduceMotion)
     }
 
     return ConnectPage(composeTestRule).assertOnPage()
@@ -27,9 +28,10 @@ fun launchLoggedInApp(
     composeTestRule: ComposeContentTestRule,
     fakeServiceClient: FakeServiceClient,
     floatingGlassBars: () -> Boolean = { false },
+    reduceMotion: () -> Boolean = { false },
     deviceChrome: () -> DeviceChrome = { DeviceChrome.None },
 ): HomePage {
-    return launchApp(composeTestRule, floatingGlassBars, deviceChrome)
+    return launchApp(composeTestRule, floatingGlassBars, reduceMotion, deviceChrome)
         .connect()
         .login(fakeServiceClient.username, fakeServiceClient.password)
 }

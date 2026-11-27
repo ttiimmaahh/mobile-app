@@ -510,7 +510,7 @@ actual class PlatformFeature {
   (`ui-utils`, `Glass.kt`, Haze 2.0.0) are the one glass material: a backdrop blur, a color filter that keeps 40% of the
   backdrop contrast (towards black in the dark theme, white in the light theme), a 35% tint from `surfaceContainerHigh`,
   a 10% tint from `surface`, and a hairline outline. With the default theme colors the title has at least 6.7:1 and the
-  subtitle 4.9:1 over a white, a black and a red backdrop (the comment in `Glass.kt` has the reasoning). `AdaptiveNavigationBarLayout` provides the backdrop only beside a vertical bar area, and
+  subtitle 4.9:1 over a white, a black and a red backdrop (the comment in `Glass.kt` has the reasoning). `AdaptiveNavigationBarLayout` provides the backdrop beside a vertical bar area (and for the floating bars of the compact layout on iOS, see below), and
   `MainNavRoot` puts `glassSource` on the screens. A glass capsule must not be inside its source, so the capsules are
   siblings of the screens. The expanded player is a source too, because it covers the screens, with a higher `zIndex` than the
   screens, so Haze draws it over them whatever the composition order is.
@@ -542,18 +542,37 @@ actual class PlatformFeature {
   The compact layout on iOS floats its bottom bars as glass too, like Apple Music (`LocalFloatingGlassBars`,
   `FloatingGlassBars.kt` in `ui-utils`). `App(floatingGlassBars = true)` turns it on, and only
   `MainViewController` passes true, so Android and a test without the flag keep the Material 3 bar. A window with a
-  vertical bar area and a window with the navigation rail ignore it. `AdaptiveNavigationBarLayout` then draws
-  `FloatingNavigationBar`: a tab capsule at the leading side (the menu, Discover and the player selection) and the
-  item with `NavigationItem.standalone` (Search) as a round button of the same height at the trailing side. The
-  mini player (`FloatingBar`) is a glass capsule above that row, with the proportions of `FloatingCapsule`. The
-  content runs under the bars without a background, and the scaffold padding keeps the expanded bars clear (row,
-  gap and bottom inset, plus the player). A `NestedScrollConnection` on the content (`FloatingBarsState`) watches
-  every screen without consuming a scroll. A drag of 12 dp down collapses the row, a drag up or reaching the top
-  expands it, and a tap on the small capsule expands it. While collapsed, the tab capsule shows the icon of the
-  selected destination only, and the mini player moves into the row between the capsule and the Search button
-  with the artwork, the title and Play. `FloatingBar` always reports the height of the expanded state, so the
-  content does not move while the row collapses. Both read `LocalFloatingBarsState`, which is null where the bars
-  do not float. The animation (250 ms) is `collapseFraction`.
+  vertical bar area and a window with the navigation rail ignore it, and they do not get the glass backdrop for it
+  either: `AdaptiveNavigationBarLayout` provides the backdrop beside a vertical bar area and in the compact layout
+  with floating bars only. It draws `FloatingNavigationBar`: a tab capsule at the leading side (the menu, Discover
+  and the player selection) and the item with `NavigationItem.standalone` (Search) as a round button of the same
+  height at the trailing side. A long player name fades at both ends of its label, so the rounded end of the
+  capsule does not cut it. The mini player (`FloatingBar`) is a glass capsule above that row, with the proportions
+  of `FloatingCapsule`. The content runs under the bars without a background, and the scaffold padding keeps the
+  expanded bars clear (row, gap and bottom inset, plus the player). The keyboard hides the bars and their padding.
+
+  `FloatingBarsState` decides the collapse from the motion that the content really made: a `NestedScrollConnection`
+  (`trackFloatingBars`) on the screens of `MainNavRoot`, not on the expanded player. 12 dp of consumed motion down
+  collapses the row. Any consumed motion up, a drag down that the content cannot follow, and a fling with leftover
+  velocity at the top expand it, so a list that does not scroll never collapses it. `expand()` forgets the distance
+  before it. A new screen expands the row (`ExpandFloatingBarsOn`, keyed on `MultiBackStack.currentEntryKey`).
+  While collapsed, the tab capsule shows the icon of the selected destination, or the menu icon where none is
+  selected (Search is). The mini player moves into the row between the capsule and the Search button with the
+  title and Play, and with the artwork where the window leaves room for it (a 320 dp window does not).
+
+  One progress value (`FloatingBarsState.progress`) drives all three bars in three stages: the tab capsule shrinks,
+  then the player narrows above the row, then it drops into the row, so their bounds never overlap. Expanding runs
+  the stages backwards. `FloatingBar` places the capsule with `placeRelative` and always reports the height of the
+  expanded state, so the content does not move. The platform reduce motion setting (`LocalReduceMotion`, from
+  `UIAccessibilityIsReduceMotionEnabled` on iOS) switches at once. The collapsed capsule is a button "Show
+  navigation" with the state "Collapsed", and only one of the two sets of controls is in the composition at any time.
+  `LocalFloatingBarsState` is null where the bars do not float.
+
+  Where the content has scrolled under the top edge, the glass layouts draw a soft band behind the status bar with
+  a short fade below it (`TopScrollEdge`, `ScrollEdgeEffect.kt`), and `TopBarLayout` fades the edge under the top
+  bar. `ScrollEdgeState` follows the motion that the content made, so a screen that returns with its own scroll
+  position shows the effect after its next scroll. The effect is a gradient from the page background, because Haze
+  has no masked blur. `ProvideGlass` gives it to the glass layouts only.
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom

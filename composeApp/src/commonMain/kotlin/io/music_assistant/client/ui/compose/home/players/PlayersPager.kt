@@ -79,6 +79,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -150,7 +151,6 @@ import io.music_assistant.client.ui.utils.FoldRegion
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingBarsState
 import io.music_assistant.client.ui.utils.WindowClass
-import io.music_assistant.client.ui.utils.collapseFraction
 import io.music_assistant.client.utils.conditional
 import io.music_assistant.sendspin.api.PlayerState
 import kotlinx.coroutines.flow.Flow
@@ -1438,21 +1438,41 @@ private fun CollapsedPlayerPage(
     val verticalBarArea = LocalDeviceChrome.current.verticalBarArea
     // The floating bars of the compact layout: the capsule moves into their row while they are collapsed.
     val floatingBars = LocalFloatingBarsState.current
-    val collapse = floatingBars?.collapseFraction()?.value ?: 0f
-    val inRow = collapse > 0.5f
-    val capsuleHeight = lerp(FloatingCapsule.Height, FloatingBarsMetrics.RowHeight, collapse)
+    val progress = floatingBars?.progress?.value ?: 0f
+    val widthFraction = FloatingBarsMetrics.playerWidthFraction(progress)
+    val inRow = widthFraction > 0.5f
+    val capsuleHeight = lerp(
+        FloatingCapsule.Height,
+        FloatingBarsMetrics.RowHeight,
+        FloatingBarsMetrics.playerDropFraction(progress),
+    )
     val glass = verticalBarArea != null || floatingBars != null
+    // The room that the capsule has in the row: between the tab capsule and the Search button. A narrow window
+    // leaves too little for artwork, a title and Play, so the artwork goes and the title and Play stay.
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val roomInRow = windowWidth - FloatingBarsMetrics.SideMargin * 2 - FloatingBarsMetrics.CollapsedTabWidth -
+        FloatingBarsMetrics.RowHeight - FloatingBarsMetrics.Gap * 2
+    val showArtwork = !inRow || roomInRow >= FloatingCapsule.minWidthWithArtwork(capsuleHeight)
     CompactPlayerItem(
         // The glass capsule has the proportions of FloatingCapsule.
-        startPadding = if (glass) FloatingCapsule.endInset(capsuleHeight) else 16.dp,
+        startPadding = when {
+            !showArtwork -> FloatingCapsule.TrailingButtonMargin
+            glass -> FloatingCapsule.endInset(capsuleHeight)
+            else -> 16.dp
+        },
         endPadding = if (glass) {
             FloatingCapsule.endInset(capsuleHeight) - FloatingCapsule.TrailingButtonMargin
         } else {
             16.dp
         },
         artworkSize = if (glass) FloatingCapsule.artworkSize(capsuleHeight) else 48.dp,
-        textGap = if (glass) FloatingCapsule.ArtworkTextGap else 16.dp,
+        textGap = when {
+            !showArtwork -> FloatingCapsule.NoArtworkTextGap
+            glass -> FloatingCapsule.ArtworkTextGap
+            else -> 16.dp
+        },
         compact = inRow,
+        showArtwork = showArtwork,
         modifier = if (glass) {
             Modifier.height(capsuleHeight)
         } else {

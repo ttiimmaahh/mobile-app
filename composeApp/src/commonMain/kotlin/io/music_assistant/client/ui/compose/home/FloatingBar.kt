@@ -44,8 +44,8 @@ import androidx.compose.ui.util.lerp
 import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingBarsState
-import io.music_assistant.client.ui.utils.collapseFraction
 import io.music_assistant.client.ui.utils.floatingBarsBottomMargin
+import io.music_assistant.client.ui.utils.floatingBarsHiddenByKeyboard
 import io.music_assistant.client.ui.utils.glassBackground
 import io.music_assistant.client.ui.utils.glassSource
 
@@ -77,10 +77,12 @@ fun FloatingBar(
     val capsuleBottom by animateDpAsState(if (area != null && capsule) maxOf(area.bottom, bottomInset) else 0.dp)
     val shape = RoundedCornerShape(clip)
 
-    val collapse = floatingBars?.collapseFraction()
+    val hiddenByKeyboard = floatingBarsHiddenByKeyboard()
     Surface(
         modifier = Modifier
-            .then(collapse?.takeUnless { expanded }?.let { Modifier.inFloatingRow(it) } ?: Modifier)
+            .then(
+                floatingBars?.takeUnless { expanded }?.let { Modifier.inFloatingRow(it.progress, hiddenByKeyboard) } ?: Modifier,
+            )
             .testTag(FloatingBarSemantics.TAG)
             .padding(PaddingValues(padding))
             .padding(start = capsuleStart, end = capsuleEnd, bottom = capsuleBottom)
@@ -117,20 +119,23 @@ private fun safeStartInset(): Dp = WindowInsets.safeDrawing.only(WindowInsetsSid
 
 /**
  * Places the capsule of the compact layout between the side margins, above the row of the floating bars while
- * they are expanded and in the row, between the tab capsule and the Search button, while they are collapsed.
- * The bar reports the height of the expanded state at any time, so the content does not move while the row
- * collapses.
+ * they are expanded and in the row, between the tab capsule and the Search button, while they are collapsed. The
+ * three bars follow one [progress], in stages (see [FloatingBarsMetrics.playerWidthFraction]): the capsule narrows
+ * above the row and then drops into it, so it never covers a control. It reports the height of the expanded state
+ * at any time, so the content does not move while the row collapses. The keyboard hides it ([hidden]).
  */
 @Composable
-private fun Modifier.inFloatingRow(collapse: State<Float>): Modifier {
+private fun Modifier.inFloatingRow(progress: State<Float>, hidden: Boolean): Modifier {
     val bottomMargin = floatingBarsBottomMargin()
     return layout { measurable, constraints ->
-        val fraction = collapse.value
+        val value = progress.value
+        val widthFraction = FloatingBarsMetrics.playerWidthFraction(value)
+        val dropFraction = FloatingBarsMetrics.playerDropFraction(value)
         val side = FloatingBarsMetrics.SideMargin.roundToPx()
         val gap = FloatingBarsMetrics.Gap.roundToPx()
         val rowHeight = FloatingBarsMetrics.RowHeight.roundToPx()
-        val start = lerp(side, side + FloatingBarsMetrics.CollapsedTabWidth.roundToPx() + gap, fraction)
-        val end = lerp(side, side + rowHeight + gap, fraction)
+        val start = lerp(side, side + FloatingBarsMetrics.CollapsedTabWidth.roundToPx() + gap, widthFraction)
+        val end = lerp(side, side + rowHeight + gap, widthFraction)
         val width = (constraints.maxWidth - start - end).coerceAtLeast(0)
         val placeable = measurable.measure(
             Constraints(minWidth = width, maxWidth = width, maxHeight = constraints.maxHeight),
@@ -138,8 +143,13 @@ private fun Modifier.inFloatingRow(collapse: State<Float>): Modifier {
         val margin = bottomMargin.roundToPx()
         val expandedOffset = margin + rowHeight + gap
         val height = expandedOffset + if (placeable.height > 0) FloatingCapsule.Height.roundToPx() else 0
-        layout(constraints.maxWidth, height) {
-            placeable.place(start, height - lerp(expandedOffset, margin, fraction) - placeable.height)
+        if (hidden) {
+            layout(0, 0) {}
+        } else {
+            layout(constraints.maxWidth, height) {
+                // Relative, so the capsule keeps between the tab capsule and the Search button in a right-to-left layout.
+                placeable.placeRelative(start, height - lerp(expandedOffset, margin, dropFraction) - placeable.height)
+            }
         }
     }
 }
@@ -225,8 +235,18 @@ internal object FloatingCapsule {
 
     fun endInset(height: Dp) = height * VERTICAL_INSET_RATIO * 2
 
+    // The width of the capsule in the row that fits the artwork, at least [MIN_TITLE_WIDTH] of title and Play.
+    fun minWidthWithArtwork(height: Dp) = endInset(height) + artworkSize(height) + ArtworkTextGap +
+        MIN_TITLE_WIDTH + PLAY_BUTTON_WIDTH + endInset(height) - TrailingButtonMargin
+
+    private val MIN_TITLE_WIDTH = 64.dp
+    private val PLAY_BUTTON_WIDTH = 48.dp
+
     // Between the artwork and the text.
     val ArtworkTextGap = 12.dp
+
+    // The fade in front of the title, where the artwork has gone.
+    val NoArtworkTextGap = 8.dp
 
     // The trailing button has an empty margin of its own, which counts toward the inset.
     val TrailingButtonMargin = 12.dp
