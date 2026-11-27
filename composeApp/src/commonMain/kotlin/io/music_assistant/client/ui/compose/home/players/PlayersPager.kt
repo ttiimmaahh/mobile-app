@@ -544,8 +544,9 @@ fun PlayersPager(
                                 chapterProgressEnabled = chapterProgressEnabled,
                                 livePositionFlow = livePositionFlow,
                                 playsDeviceAudio = deviceAudio.target?.playerId == playerId,
-                                // The side queue of the wide player is always open, so opening the player shows it.
-                                onQueueClick = onExpand.takeIf { wideCapsule },
+                                // The side queue of the wide player is always open, so opening the player shows it. The
+                                // expanded page shows it for loaded data only.
+                                onQueueClick = onExpand.takeIf { wideCapsule && player.queue is DataState.Data },
                                 onLyricsClick = {
                                     onLyricsClick()
                                     onExpand()

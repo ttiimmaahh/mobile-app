@@ -230,7 +230,20 @@ fun MainNavigationRoot(
     val pendingDeepLink by deepLinkBus.pending.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     // The wide layout shows the sidebar as a rail and has no drawer to open, except beside a vertical bar.
-    val hasRail by rememberUpdatedState(WindowClass.isWide() && LocalDeviceChrome.current.verticalBarArea == null)
+    val hasRail = WindowClass.isWide() && LocalDeviceChrome.current.verticalBarArea == null
+    // A link that asks for the sidebar waits for the layout to settle: the probe can report the vertical bar area
+    // after the link arrived, and the rail then gives way to the drawer, which has to open.
+    var showSidebar by remember { mutableStateOf(false) }
+    LaunchedEffect(showSidebar, hasRail) {
+        if (!showSidebar) return@LaunchedEffect
+        if (hasRail) {
+            delay(LAYOUT_SETTLE_MS)
+            showSidebar = false
+        } else {
+            showSidebar = false
+            drawerState.open()
+        }
+    }
     LaunchedEffect(pendingDeepLink, connectionState) {
         val dest = pendingDeepLink ?: return@LaunchedEffect
         val authenticated = (connectionState as? SessionState.Connected)
@@ -250,7 +263,7 @@ fun MainNavigationRoot(
                 dest.mediaType?.let { multiBackStack.add(MainNav.LibraryList(it)) }
                     ?: run {
                         playerExpanded = false
-                        if (!hasRail) drawerState.open()
+                        showSidebar = true
                     }
             }
 
@@ -560,6 +573,9 @@ fun MainNavigationRoot(
 }
 
 private const val REMOTE_VOLUME_OVERLAY_MS = 1500L
+
+// How long the probe of the window geometry can take to report a vertical bar area after the app starts.
+private const val LAYOUT_SETTLE_MS = 10_000L
 
 @Composable
 private fun navigationItems(

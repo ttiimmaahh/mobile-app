@@ -1,15 +1,22 @@
 package io.music_assistant.client.feature
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isPopup
@@ -19,11 +26,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.music_assistant.client.api.DeepLinkBus
 import io.music_assistant.client.api.ServiceClient
 import io.music_assistant.client.data.model.server.ServerPlayer
 import io.music_assistant.client.nav.NavigationBarSemantics
@@ -43,16 +54,22 @@ import io.music_assistant.client.support.withinTag
 import io.music_assistant.client.ui.compose.home.FloatingBarSemantics
 import io.music_assistant.client.ui.compose.home.HomeScreenSemantics
 import io.music_assistant.client.ui.compose.home.players.FullPlayerSemantics
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import io.music_assistant.client.ui.utils.DeviceChrome
 import io.music_assistant.client.ui.utils.FoldRegion
+import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.VerticalBarArea
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_pause
+import musicassistantclient.composeapp.generated.resources.cd_lyrics
 import musicassistantclient.composeapp.generated.resources.cd_more
+import musicassistantclient.composeapp.generated.resources.discover_edit_rows
+import musicassistantclient.composeapp.generated.resources.discover_save_rows
 import musicassistantclient.composeapp.generated.resources.media_action_next
 import musicassistantclient.composeapp.generated.resources.nav_menu
 import musicassistantclient.composeapp.generated.resources.nav_search
 import musicassistantclient.composeapp.generated.resources.players_group_settings
+import musicassistantclient.composeapp.generated.resources.queue_label
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -106,6 +123,16 @@ class DeviceChromeTest {
             .assertIsDisplayed()
         composeTestRule.onNode(inFloatingPlayer(hasContentDescription(Res.string.media_action_next.get())))
             .assertIsDisplayed()
+        // The small transport buttons keep a touch target of 48 dp.
+        listOf(Res.string.media_action_next, Res.string.action_pause).forEach {
+            val touch = composeTestRule.onNode(inFloatingPlayer(hasContentDescription(it.get())))
+                .fetchSemanticsNode().touchBoundsInRoot
+            val minPx = with(composeTestRule.density) { MIN_TOUCH_TARGET_DP.dp.toPx() } - 1f
+            assertTrue(
+                "The touch target of ${it.key} is ${touch.width} x ${touch.height} px",
+                touch.width >= minPx && touch.height >= minPx,
+            )
+        }
     }
 
     @Test
@@ -131,38 +158,153 @@ class DeviceChromeTest {
     }
 
     @Test
-    fun `a card row runs under the strip while the actions of the page stay clear of it`() {
-        serviceClient.addItems(ServerMediaItemFixtures.album())
+    fun `a card row scrolls under the strip and its last card scrolls clear of it`() {
+        serviceClient.addItems(*Array(CARD_COUNT) { ServerMediaItemFixtures.album() })
         serviceClient.addPlayers(ServerPlayerFixtures.player(name = PLAYER_NAME))
         launchLoggedInApp(composeTestRule, serviceClient) { deviceChrome }
         val rowTag = HomeScreenSemantics.rowTag("recently_added_albums")
         composeTestRule.waitUntil("the row is displayed") {
             composeTestRule.onNodeWithTag(rowTag).isDisplayed()
         }
-        val root = composeTestRule.onRoot().getUnclippedBoundsInRoot()
-        val rowClear = composeTestRule.onNodeWithTag(rowTag).getUnclippedBoundsInRoot()
-        assertEquals(
-            "Without a strip the row ends at the window",
-            (root.right - ROW_END_WITHOUT_STRIP).value,
-            rowClear.right.value,
-            TOLERANCE_DP,
-        )
+        // The items of the row come from the server, off the test dispatcher.
+        composeTestRule.waitUntil(ITEMS_TIMEOUT_MS) { cardsOfRow(rowTag).size > 1 }
 
         deviceChrome = DeviceChrome(verticalBarArea = BAR)
         composeTestRule.waitForIdle()
 
+        val root = composeTestRule.onRoot().getUnclippedBoundsInRoot()
+        val stripStart = root.right - BAR.trailingInset
         val row = composeTestRule.onNodeWithTag(rowTag).getUnclippedBoundsInRoot()
+        assertEquals("The row reaches the end of the window", root.right.value, row.right.value, TOLERANCE_DP)
+        // At rest, a card is cut by the strip: it starts before the strip and ends under it.
+        assertTrue(
+            "A card passes under the strip, which starts at $stripStart: ${cardsOfRow(rowTag)}",
+            cardsOfRow(rowTag).any { it.left < stripStart && it.right > stripStart },
+        )
+
+        composeTestRule.onNode(hasScrollAction().and(hasAnyAncestor(hasTestTag(rowTag))))
+            .performScrollToIndex(CARD_COUNT - 1)
+        composeTestRule.waitForIdle()
+        val last = cardsOfRow(rowTag).maxBy { it.right.value }
+        assertTrue("The last card ends at ${last.right}, the strip starts at $stripStart", last.right <= stripStart)
+        assertTrue("The last card is not far from the strip", last.right >= stripStart - ROW_END_GAP_MAX_DP.dp)
+    }
+
+    @Test
+    fun `the actions of a top bar end one strip from the edge, not two`() {
+        serviceClient.addItems(ServerMediaItemFixtures.album())
+        serviceClient.addPlayers(ServerPlayerFixtures.player(name = PLAYER_NAME))
+        launchLoggedInApp(composeTestRule, serviceClient) { deviceChrome }
+        val root = composeTestRule.onRoot().getUnclippedBoundsInRoot()
+        val without = composeTestRule.onNodeWithContentDescription("Refresh").getUnclippedBoundsInRoot()
+
+        deviceChrome = DeviceChrome(verticalBarArea = BAR)
+        composeTestRule.waitForIdle()
+
+        val with = composeTestRule.onNodeWithContentDescription("Refresh").getUnclippedBoundsInRoot()
         assertEquals(
-            "The row reaches the end of the window",
-            root.right.value,
-            row.right.value,
+            "The action moves by the strip and no more (${root.right - without.right} -> ${root.right - with.right})",
+            BAR.trailingInset.value,
+            (without.right - with.right).value,
             TOLERANCE_DP,
         )
-        val refresh = composeTestRule.onNodeWithContentDescription("Refresh").getUnclippedBoundsInRoot()
-        assertTrue(
-            "The action ends at ${refresh.right}, the strip starts at ${root.right - BAR.trailingInset}",
-            refresh.right <= root.right - BAR.trailingInset,
-        )
+    }
+
+    @Test
+    fun `the strip of a top bar is united with the horizontal safe area, not added to it`() {
+        var united = 0
+        var plain = 0
+        var strip = 0
+        var safe = 0
+        composeTestRule.setContent {
+            val density = LocalDensity.current
+            strip = with(density) { BAR.trailingInset.roundToPx() }
+            safe = with(density) { SAFE_AREA_DP.dp.roundToPx() }
+            CompositionLocalProvider(LocalDeviceChrome provides DeviceChrome(verticalBarArea = BAR)) {
+                united = topBarWindowInsets(WindowInsets(right = BAR.trailingInset)).getRight(density, LayoutDirection.Ltr)
+            }
+            CompositionLocalProvider(LocalDeviceChrome provides DeviceChrome.None) {
+                plain = topBarWindowInsets(WindowInsets(right = SAFE_AREA_DP.dp)).getRight(density, LayoutDirection.Ltr)
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertEquals("A safe area that equals the strip is not doubled", strip, united)
+        assertEquals("Without a strip the insets stay as they are", safe, plain)
+    }
+
+    @Test
+    @Config(qualifiers = Qualifiers.WIDE_PHONE)
+    fun `a wide window keeps the screen while the vertical bar area comes and goes`() {
+        serviceClient.addItems(ServerMediaItemFixtures.album())
+        serviceClient.addPlayers(ServerPlayerFixtures.player(name = PLAYER_NAME))
+        launchByHand()
+        composeTestRule.onNodeWithContentDescription(Res.string.discover_edit_rows.get()).performClick()
+        composeTestRule.onNodeWithContentDescription(Res.string.discover_save_rows.get()).assertIsDisplayed()
+
+        // The probe can drop the regions for a moment, and the rail then gives way to the drawer and back.
+        deviceChrome = DeviceChrome(verticalBarArea = BAR)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription(Res.string.discover_save_rows.get()).assertIsDisplayed()
+
+        deviceChrome = DeviceChrome.None
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription(Res.string.discover_save_rows.get()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = Qualifiers.WIDE_PHONE)
+    fun `a link to the library that arrives before the strip opens the drawer when the strip comes`() {
+        serviceClient.addItems(ServerMediaItemFixtures.album())
+        serviceClient.addPlayers(ServerPlayerFixtures.player(name = PLAYER_NAME))
+        launchByHand()
+        val deepLinkBus: DeepLinkBus by inject(DeepLinkBus::class.java)
+
+        deepLinkBus.handle("musicassistant://app/library")
+        composeTestRule.waitForIdle()
+        // The rail shows the sidebar, so there is no drawer.
+        composeTestRule.onNodeWithTag(NavigationDrawerSemantics.TAG).assertDoesNotExist()
+
+        deviceChrome = DeviceChrome(verticalBarArea = BAR)
+        composeTestRule.waitUntil("the drawer opens") {
+            composeTestRule.onNodeWithTag(NavigationDrawerSemantics.TAG).isDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = Qualifiers.WIDE_PHONE)
+    fun `the wide capsule has a queue button that opens the full player`() {
+        playOnWideDuo()
+
+        composeTestRule.onNode(inFloatingPlayer(hasContentDescription(Res.string.queue_label.get()))).performClick()
+
+        composeTestRule.waitUntil("the full player is open") {
+            composeTestRule.onNodeWithTag(FullPlayerSemantics.ARTWORK_TAG).isDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = Qualifiers.WIDE_PHONE)
+    fun `the wide capsule has a lyrics button only for a track with lyrics and it opens them`() {
+        playOnWideDuo()
+        // No lyrics: no button.
+        composeTestRule.onNode(inFloatingPlayer(hasContentDescription(Res.string.cd_lyrics.get()))).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = Qualifiers.WIDE_PHONE)
+    fun `the wide capsule shows the lyrics of the track and opens the full player with them`() {
+        serviceClient.setLyrics(LYRICS)
+        playOnWideDuo()
+        composeTestRule.waitUntil("the lyrics button appears") {
+            composeTestRule.onNode(inFloatingPlayer(hasContentDescription(Res.string.cd_lyrics.get()))).isDisplayed()
+        }
+
+        composeTestRule.onNode(inFloatingPlayer(hasContentDescription(Res.string.cd_lyrics.get()))).performClick()
+
+        composeTestRule.waitUntil("the lyrics are shown in the full player") {
+            composeTestRule.onNodeWithText(LYRICS).isDisplayed()
+        }
+        composeTestRule.onNodeWithTag(FullPlayerSemantics.ARTWORK_TAG).assertIsDisplayed()
     }
 
     @Test
@@ -310,6 +452,44 @@ class DeviceChromeTest {
         ).assertIsDisplayed()
     }
 
+    /** Logs in without the page objects, which expect the bottom bar of a narrow window. */
+    private fun launchByHand() {
+        launchApp(composeTestRule) { deviceChrome }.connect()
+        composeTestRule.onNodeWithText("Username").performTextReplacement(serviceClient.username)
+        composeTestRule.onNodeWithText("Password").performTextReplacement(serviceClient.password)
+        composeTestRule.onNodeWithText("Login").performClick()
+        composeTestRule.waitUntil("the home page is displayed") {
+            composeTestRule.onNodeWithTag(HomeScreenSemantics.LIST_TAG).isDisplayed()
+        }
+    }
+
+    private fun playOnWideDuo() {
+        val player = ServerPlayerFixtures.player(name = PLAYER_NAME)
+        serviceClient.addItems(ServerMediaItemFixtures.album())
+        serviceClient.addPlayers(player)
+        deviceChrome = DeviceChrome(verticalBarArea = BAR)
+        launchByHand()
+        serviceClient.playOnServer(player, ServerMediaItemFixtures.track(name = TRACK_NAME))
+        composeTestRule.waitUntil("the capsule plays") {
+            composeTestRule.onNode(inFloatingPlayer(hasContentDescription(Res.string.action_pause.get()))).isDisplayed()
+        }
+    }
+
+    private val isAlbumCard = SemanticsMatcher("is an album card") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("Album \"") } == true
+    }
+
+    /** The bounds of the cards of a row: the album tiles. */
+    private fun cardsOfRow(rowTag: String): List<DpRect> = composeTestRule
+        .onAllNodes(isAlbumCard.and(withinTag(rowTag)))
+        .fetchSemanticsNodes()
+        .map { it.boundsInRoot }
+        .map {
+            with(composeTestRule.density) {
+                DpRect(it.left.toDp(), it.top.toDp(), it.right.toDp(), it.bottom.toDp())
+            }
+        }
+
     private fun launch(): HomePage {
         serviceClient.addPlayers(ServerPlayerFixtures.player(name = PLAYER_NAME))
         return launchLoggedInApp(composeTestRule, serviceClient) { deviceChrome }
@@ -336,6 +516,12 @@ class DeviceChromeTest {
         const val TRACK_NAME = "Song"
         const val VERTICAL_BAR_WIDTH_DP = 56f
         const val TOLERANCE_DP = 0.5f
+        const val ITEMS_TIMEOUT_MS = 5_000L
+        const val MIN_TOUCH_TARGET_DP = 48
+        const val CARD_COUNT = 8
+        const val ROW_END_GAP_MAX_DP = 32
+        const val SAFE_AREA_DP = 10
+        const val LYRICS = "First line of the song"
         val PLAYER_BAR_MARGIN = 8.dp
 
         // The scaffold padding of a home row without a strip is the row padding.

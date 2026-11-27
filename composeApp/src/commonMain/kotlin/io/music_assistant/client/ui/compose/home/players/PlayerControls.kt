@@ -15,11 +15,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,11 +51,17 @@ import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_pause
 import musicassistantclient.composeapp.generated.resources.action_play
 import musicassistantclient.composeapp.generated.resources.action_stop
+import musicassistantclient.composeapp.generated.resources.cd_repeat_all
+import musicassistantclient.composeapp.generated.resources.cd_repeat_off
+import musicassistantclient.composeapp.generated.resources.cd_repeat_one
 import musicassistantclient.composeapp.generated.resources.cd_shuffle_off
 import musicassistantclient.composeapp.generated.resources.cd_shuffle_on
 import musicassistantclient.composeapp.generated.resources.cd_shuffle_smart
+import musicassistantclient.composeapp.generated.resources.common_cancel
+import musicassistantclient.composeapp.generated.resources.media_action_forward
 import musicassistantclient.composeapp.generated.resources.media_action_next
 import musicassistantclient.composeapp.generated.resources.media_action_previous
+import musicassistantclient.composeapp.generated.resources.media_action_rewind
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -80,6 +89,7 @@ fun PlayerControls(
     val isLiveInput = queue?.currentItem?.track is AudioSource
     val skipForwardEnabled = transport.skipForwardEnabled
     val smallButtonSize = (mainButtonSize.value * 0.6).dp
+    val cancelDescription = stringResource(Res.string.common_cancel)
     Row(
         modifier = modifier
             .wrapContentSize(),
@@ -94,6 +104,7 @@ fun PlayerControls(
                         tint = tint,
                         size = smallButtonSize,
                         enabled = playerEnabled && buttonsEnabled,
+                        contentDescription = stringResource(Res.string.media_action_rewind),
                     ) { playerAction(playerData, PlayerAction.SeekBy(-LongFormSeekDefaults.BACK_SECONDS)) }
                 } else {
                     // Like the web: smart shuffle shows only while shuffle is on.
@@ -142,7 +153,10 @@ fun PlayerControls(
                 enabled = playerEnabled && buttonsEnabled,
             ) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size((mainButtonSize.value * 0.6).dp),
+                    modifier = Modifier
+                        .size((mainButtonSize.value * 0.6).dp)
+                        // The button cancels the pending play.
+                        .semantics { contentDescription = cancelDescription },
                     color = tint,
                     strokeWidth = 2.dp,
                 )
@@ -187,6 +201,7 @@ fun PlayerControls(
                         tint = tint,
                         size = smallButtonSize,
                         enabled = playerEnabled && buttonsEnabled,
+                        contentDescription = stringResource(Res.string.media_action_forward),
                     ) { playerAction(playerData, PlayerAction.SeekBy(LongFormSeekDefaults.FORWARD_SECONDS)) }
                 } else {
                     val repeatMode = it.repeatMode
@@ -201,6 +216,15 @@ fun PlayerControls(
                         tint = tint,
                         size = smallButtonSize,
                         enabled = playerEnabled && buttonsEnabled && repeatMode != null && !it.isDynamicPlaylist && !isLiveInput,
+                        contentDescription = stringResource(
+                            when (repeatMode) {
+                                RepeatMode.ONE -> Res.string.cd_repeat_one
+                                RepeatMode.ALL -> Res.string.cd_repeat_all
+                                RepeatMode.OFF,
+                                null,
+                                -> Res.string.cd_repeat_off
+                            },
+                        ),
                     ) {
                         repeatMode?.let {
                             playerAction(
@@ -227,6 +251,9 @@ private fun ActionButton(
     IconButton(
         modifier = Modifier
             .alphaOn(enabled)
+            // The button is smaller than a touch target. This one is 48 dp at least, as IconButton makes it, because
+            // the fixed size below would keep IconButton from doing it.
+            .minimumInteractiveComponentSize()
             .size(size),
         onClick = onClick,
         enabled = enabled,

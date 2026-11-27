@@ -158,93 +158,7 @@ private fun AdaptiveNavigationBarLayoutContent(
 ) {
     // A vertical bar area (iPhone Duo) has no permanent sidebar, even in a wide window: the content runs
     // edge to edge, and the menu of the vertical bar opens the drawer.
-    if (WindowClass.isWide() && LocalDeviceChrome.current.verticalBarArea == null) {
-        RailLayout(
-            appName = appName,
-            sections = sections,
-            showNavigation = showNavigation,
-            editState = editState,
-            content = content,
-        )
-    } else {
-        BarWithDrawerLayout(
-            appName = appName,
-            sections = sections,
-            trailingItem = trailingItem,
-            showNavigation = showNavigation,
-            navigationBarHeight = navigationBarHeight,
-            menuLabel = menuLabel,
-            moreLabel = moreLabel,
-            maxNavigationBarItems = maxNavigationBarItems,
-            drawerState = drawerState,
-            editState = editState,
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun RailLayout(
-    appName: String,
-    sections: List<Section>,
-    showNavigation: Boolean,
-    editState: EditableListState?,
-    content: @Composable (BoxScope.(PaddingValues, Boolean) -> Unit),
-) {
-    // Across a vertical fold the rail takes the left page and the content the right one.
-    val fold = LocalDeviceChrome.current.foldRegion
-    Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth()) {
-            if (showNavigation) {
-                WideNavigationRail(
-                    modifier = Modifier.width(fold?.start ?: 280.dp),
-                    state = rememberWideNavigationRailState(initialValue = WideNavigationRailValue.Expanded),
-                    header = {
-                        SidebarHeader(
-                            appName = appName,
-                            editState = editState,
-                        )
-                    },
-                ) {
-                    SidebarSections(
-                        sections = sections,
-                        itemOnClick = { it.onClick() },
-                        editState = editState,
-                    )
-                }
-                if (fold != null) {
-                    Spacer(Modifier.width(fold.end - fold.start))
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    // The content slides while it changes screens. Clip it, so that a screen that leaves
-                    // does not draw over the rail.
-                    .clipToBounds(),
-            ) {
-                content(PaddingValues(), false)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BarWithDrawerLayout(
-    appName: String,
-    sections: List<Section>,
-    trailingItem: NavigationItem?,
-    showNavigation: Boolean,
-    navigationBarHeight: Dp,
-    menuLabel: String,
-    moreLabel: String,
-    maxNavigationBarItems: Int,
-    drawerState: DrawerState,
-    editState: EditableListState?,
-    content: @Composable (BoxScope.(PaddingValues, Boolean) -> Unit),
-) {
+    val showRail = WindowClass.isWide() && LocalDeviceChrome.current.verticalBarArea == null
     val scope = rememberCoroutineScope()
 
     val drawerIsOpeningOrOpen = drawerState.targetValue == DrawerValue.Open || drawerState.isOpen
@@ -256,103 +170,144 @@ private fun BarWithDrawerLayout(
 
     val verticalBarArea = LocalDeviceChrome.current.verticalBarArea
     val noRoomForBar = verticalBarArea?.let { verticalBarCapacity(it) == 0 } == true
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        // Without room for the vertical bar there is no menu button, so the edge swipe has to open it.
-        gesturesEnabled = drawerIsOpeningOrOpen || noRoomForBar,
-        drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier.testTag(NavigationDrawerSemantics.TAG),
+    // Across a vertical fold the rail takes the left page and the content the right one.
+    val fold = LocalDeviceChrome.current.foldRegion
+    // The content has one place in the composition, whether the sidebar is a rail or a drawer. Only the chrome around
+    // it comes and goes, so a probe that briefly drops the vertical bar area does not dispose the screens and the
+    // player.
+    Row(Modifier.fillMaxSize()) {
+        if (showRail && showNavigation) {
+            WideNavigationRail(
+                modifier = Modifier.width(fold?.start ?: 280.dp),
+                state = rememberWideNavigationRailState(initialValue = WideNavigationRailValue.Expanded),
+                header = {
+                    SidebarHeader(
+                        appName = appName,
+                        editState = editState,
+                    )
+                },
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SidebarHeader(
-                    appName = appName,
-                    editState = editState,
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 SidebarSections(
                     sections = sections,
-                    itemOnClick = {
-                        scope.launch {
-                            drawerState.close()
-                            it.onClick()
-                        }
-                    },
+                    itemOnClick = { it.onClick() },
                     editState = editState,
                 )
             }
-        },
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Reserve the real system navigation-bar inset so the chrome reflows when it is
-            // shown/hidden (edge-to-edge). Zero when hidden or on devices without a bottom bar.
-            val bottomInset = WindowInsets.navigationBars
-                .only(WindowInsetsSides.Bottom)
-                .asPaddingValues()
-                .calculateBottomPadding()
-
-            content(
-                when {
-                    // An expanded player keeps its background under the strip and insets its content.
-                    !showNavigation -> PaddingValues()
-                    verticalBarArea != null -> PaddingValues(end = verticalBarArea.trailingInset)
-                    else -> PaddingValues(bottom = navigationBarHeight + bottomInset)
-                },
-                drawerIsOpeningOrOpen,
-            )
-
-            val menuItem = NavigationItem(
-                selected = false,
-                onClick = {
-                    scope.launch { drawerState.open() }
-                },
-                icon = Icons.Default.Menu,
-                label = menuLabel,
-            )
-            val barItems = buildList {
-                add(menuItem)
-                addAll(sections.first().items.take(maxNavigationBarItems))
-                if (trailingItem != null) {
-                    add(trailingItem)
-                }
+            if (fold != null) {
+                Spacer(Modifier.width(fold.end - fold.start))
             }
+        }
 
-            if (verticalBarArea != null) {
-                VerticalNavigationBar(
-                    area = verticalBarArea,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = verticalBarArea.end, bottom = verticalBarArea.bottom),
-                    items = barItems,
-                    moreLabel = moreLabel,
-                )
-            } else if (showNavigation) {
-                // Two concerns are split so icon placement doesn't depend on M3's inset handling:
-                //  - the wrapper Box (navigationBarHeight + bottomInset tall) paints the bar background
-                //    down behind the system nav / home indicator, so no white bleeds through edge-to-edge;
-                //  - the transparent NavigationBar is pinned to the top at exactly navigationBarHeight
-                //    (M3's intrinsic min is ~80dp, so the explicit height is required to go smaller), with
-                //    zeroed windowInsets so its icons stay centered in that height instead of being pushed
-                //    up over a lopsided empty band (which showed as an iOS gap / Android 3-button crimp).
-                Box(
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(navigationBarHeight + bottomInset)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                ) {
-                    NavigationBar(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .height(navigationBarHeight)
-                            .testTag(NavigationBarSemantics.TAG),
-                        containerColor = Color.Transparent,
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                    ) {
-                        barItems.forEach {
-                            NavigationBarItem(it)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                // The content slides while it changes screens. Clip it, so that a screen that leaves
+                // does not draw over the rail.
+                .clipToBounds(),
+        ) {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                // Without room for the vertical bar there is no menu button, so the edge swipe has to open it.
+                gesturesEnabled = !showRail && (drawerIsOpeningOrOpen || noRoomForBar),
+                drawerContent = {
+                    // The rail has the sidebar, so there is no drawer sheet.
+                    if (!showRail) {
+                        ModalDrawerSheet(
+                            modifier = Modifier.testTag(NavigationDrawerSemantics.TAG),
+                        ) {
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            SidebarHeader(
+                                appName = appName,
+                                editState = editState,
+                            )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            SidebarSections(
+                                sections = sections,
+                                itemOnClick = {
+                                    scope.launch {
+                                        drawerState.close()
+                                        it.onClick()
+                                    }
+                                },
+                                editState = editState,
+                            )
+                        }
+                    }
+                },
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Reserve the real system navigation-bar inset so the chrome reflows when it is
+                    // shown/hidden (edge-to-edge). Zero when hidden or on devices without a bottom bar.
+                    val bottomInset = WindowInsets.navigationBars
+                        .only(WindowInsetsSides.Bottom)
+                        .asPaddingValues()
+                        .calculateBottomPadding()
+
+                    content(
+                        when {
+                            // An expanded player keeps its background under the strip and insets its content.
+                            !showNavigation || showRail -> PaddingValues()
+                            verticalBarArea != null -> PaddingValues(end = verticalBarArea.trailingInset)
+                            else -> PaddingValues(bottom = navigationBarHeight + bottomInset)
+                        },
+                        drawerIsOpeningOrOpen,
+                    )
+
+                    val menuItem = NavigationItem(
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.open() }
+                        },
+                        icon = Icons.Default.Menu,
+                        label = menuLabel,
+                    )
+                    val barItems = buildList {
+                        add(menuItem)
+                        addAll(sections.first().items.take(maxNavigationBarItems))
+                        if (trailingItem != null) {
+                            add(trailingItem)
+                        }
+                    }
+
+                    if (verticalBarArea != null) {
+                        VerticalNavigationBar(
+                            area = verticalBarArea,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = verticalBarArea.end, bottom = verticalBarArea.bottom),
+                            items = barItems,
+                            moreLabel = moreLabel,
+                        )
+                    } else if (showNavigation && !showRail) {
+                        // Two concerns are split so icon placement doesn't depend on M3's inset handling:
+                        //  - the wrapper Box (navigationBarHeight + bottomInset tall) paints the bar background
+                        //    down behind the system nav / home indicator, so no white bleeds through edge-to-edge;
+                        //  - the transparent NavigationBar is pinned to the top at exactly navigationBarHeight
+                        //    (M3's intrinsic min is ~80dp, so the explicit height is required to go smaller), with
+                        //    zeroed windowInsets so its icons stay centered in that height instead of being pushed
+                        //    up over a lopsided empty band (which showed as an iOS gap / Android 3-button crimp).
+                        Box(
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(navigationBarHeight + bottomInset)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        ) {
+                            NavigationBar(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .height(navigationBarHeight)
+                                    .testTag(NavigationBarSemantics.TAG),
+                                containerColor = Color.Transparent,
+                                windowInsets = WindowInsets(0, 0, 0, 0),
+                            ) {
+                                barItems.forEach {
+                                    NavigationBarItem(it)
+                                }
+                            }
                         }
                     }
                 }

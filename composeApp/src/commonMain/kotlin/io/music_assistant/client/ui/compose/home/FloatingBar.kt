@@ -73,7 +73,7 @@ fun FloatingBar(
             .padding(PaddingValues(padding))
             .padding(start = capsuleStart, end = capsuleEnd, bottom = capsuleBottom)
             // The vertical bar blurs the expanded player, which covers the page behind it.
-            .then(if (expanded) Modifier.glassSource() else Modifier)
+            .then(if (expanded) Modifier.glassSource(zIndex = 1f) else Modifier)
             .fillMaxWidth()
             .let {
                 if (expanded) {

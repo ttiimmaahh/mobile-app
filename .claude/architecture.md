@@ -507,21 +507,30 @@ actual class PlatformFeature {
 
   A vertical bar area makes the app look like Apple Music on iPhone Duo: the content runs edge to edge under the
   strip, and the controls float over it as glass capsules. `ProvideGlass`, `glassSource` and `glassBackground`
-  (`ui-utils`, `Glass.kt`, Haze 2.0.0) are the one glass material: a backdrop blur, a light tint from `surfaceContainerHigh`,
-  a second tint from `surface` that keeps text readable over light artwork, and a hairline outline. `AdaptiveNavigationBarLayout` provides the backdrop only beside a vertical bar area, and
+  (`ui-utils`, `Glass.kt`, Haze 2.0.0) are the one glass material: a backdrop blur, a color filter that keeps 40% of the
+  backdrop contrast (towards black in the dark theme, white in the light theme), a 35% tint from `surfaceContainerHigh`,
+  a 10% tint from `surface`, and a hairline outline. With the default theme colors the title has at least 6.7:1 and the
+  subtitle 4.9:1 over a white, a black and a red backdrop (the comment in `Glass.kt` has the reasoning). `AdaptiveNavigationBarLayout` provides the backdrop only beside a vertical bar area, and
   `MainNavRoot` puts `glassSource` on the screens. A glass capsule must not be inside its source, so the capsules are
-  siblings of the screens. The expanded player is a source too, because it covers the screens.
+  siblings of the screens. The expanded player is a source too, because it covers the screens, with a higher `zIndex` than the
+  screens, so Haze draws it over them whatever the composition order is.
   The vertical bar is a glass capsule with navigation only (menu, Discover, Search, the player selection, and
   More). It has no playback buttons. The collapsed player (`FloatingBar`) is a glass capsule above the bottom edge,
-  16 dp from the leading edge and 12 dp from the strip. The artwork sits 8 dp from the top, bottom and
-  leading edge, so its corners are concentric to the capsule. The page dots of several players take no height: they sit
+  16 dp from the leading edge and 12 dp from the strip. `FloatingCapsule` (`FloatingBar.kt`) derives the proportions from the
+  capsule height (72 dp): the artwork is 65% of it, the vertical inset 17.5%, and the inset at the leading end twice
+  that, because a square needs more room inside a semicircular end. The trailing inset follows the same rule, less the
+  empty margin of the trailing button. The text starts 12 dp after the artwork. The page dots of several players take no height: they sit
   in the top margin. A compact window shows artwork, title, Play and Next. A wide window adds the wide transport
   (shuffle, previous, next, repeat) and a queue button. It adds a lyrics button while the current track has lyrics or
   a transcript, and `PlayersPager` loads them for the capsule. Both buttons open the full player, which shows the side
   queue, and the lyrics button also asks for the lyrics. The capsule has no more menu, because the menu of the full
   player is built from the state of `PlayersPager`. A tap expands the player as before. A window
   with a vertical bar area never shows the permanent sidebar rail, also not when it is wide. The menu of the
-  vertical bar opens the drawer, as in the compact window.
+  vertical bar opens the drawer, as in the compact window. The content has one place in the composition (inside
+  the drawer), and only the rail and the bars around it come and go. So a probe that drops the vertical bar area for a
+  moment does not dispose the screens or the player. Do not use `movableContentOf` for it, because Compose throws
+  when it moves a node with `windowInsetsPadding`. A bare `/library` link waits up to 10 s in `MainNavRoot` for the
+  layout to settle, and opens the drawer if the rail gives way to it.
   The scaffold padding keeps `trailingInset` as its end padding, and the floating player adds its height to the
   bottom. Vertical lists and grids use it as it is, so their columns stay clear of the strip. A list whose rows scroll
   sideways uses `bleedingUnderVerticalBar` (`ui-utils`, `VerticalBarInset.kt`) for its own padding. Then
