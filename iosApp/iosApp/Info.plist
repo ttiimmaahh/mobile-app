@@ -66,6 +66,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>MASiriEnabled</key>
+	<string>$(MA_SIRI_ENABLED)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ma-preflight._tcp</string>

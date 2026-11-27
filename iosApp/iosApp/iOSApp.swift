@@ -105,6 +105,14 @@ enum KmpState {
     }
 }
 
+/// False in a build signed without the Siri entitlement (`MA_PERSONAL_TEAM`). SiriKit
+/// raises an uncaught exception when such an app calls `INPreferences`, so the Siri
+/// calls check this first. A missing key means a normal build, with Siri.
+enum SiriAvailability {
+    static let isEnabled =
+        (Bundle.main.object(forInfoDictionaryKey: "MASiriEnabled") as? String) != "NO"
+}
+
 /// Buffers an incoming musicassistant:// URL when it arrives before Koin is
 /// initialized (cold-launch-from-deep-link). Replayed by ContentView.onAppear
 /// once KmpState.isReady == true. Accessed only from the main thread.
@@ -315,6 +323,7 @@ struct iOSApp: App {
         // is .notDetermined; subsequent calls return the cached value
         // immediately. Requires NSSiriUsageDescription in Info.plist
         // (already present) — without it, this call would crash.
+        guard SiriAvailability.isEnabled else { return }
         INPreferences.requestSiriAuthorization { status in
             let statusString: String
             switch status {

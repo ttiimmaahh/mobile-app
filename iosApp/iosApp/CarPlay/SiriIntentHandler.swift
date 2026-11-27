@@ -56,6 +56,7 @@ class SiriIntentHandler: NSObject {
     /// those would tell Siri the user "played" a category, polluting the
     /// prediction model.
     static func donatePlayed(_ item: AppMediaItem) {
+        guard SiriAvailability.isEnabled else { return }
         guard let mediaItem = mapToINMediaItem(item) else {
             os_log("donatePlayed: skipping non-mappable item kind=%{public}@ name=%{public}@",
                    log: log, type: .info,

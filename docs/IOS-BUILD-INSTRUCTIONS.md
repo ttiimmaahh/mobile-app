@@ -181,8 +181,10 @@ To build with your own Apple developer account, set these values:
 | `MA_BUNDLE_ID` | The bundle identifier, for example `com.example.music-assistant` | `io.music-assistant.mobile-client` |
 | `MA_CARPLAY` | `YES` signs with the CarPlay audio entitlement. `NO` signs without it. | `YES` |
 | `MA_SIGNING_STYLE` | `Manual` or `Automatic`. Only the Release configuration uses it. | `Manual` |
+| `MA_PERSONAL_TEAM` | `YES` signs for a free Personal Team. `NO` signs for a paid team. | `NO` |
 
 Apple grants the CarPlay audio entitlement to each account on request. If your account does not have it, set `MA_CARPLAY = NO`.
+A free Personal Team cannot sign the CarPlay, Siri and Associated Domains entitlements. With `MA_PERSONAL_TEAM = YES`, the app has no entitlements, and it does not call Siri, because a Siri call without the Siri entitlement crashes the app. Siri, CarPlay and Universal Links then do not work. Universal Links open the website instead of the app.
 The Debug configuration always uses automatic signing. The Release configuration with `Manual` needs the "Music Assistant App Store" profile, so set `MA_SIGNING_STYLE = Automatic` for your own release builds.
 
 Put the values in `iosApp/Configuration/Local.xcconfig`. Git ignores this file, and `Config.xcconfig` includes it. For example:

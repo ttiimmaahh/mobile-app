@@ -23,6 +23,10 @@ EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
 //   MA_SIGNING_STYLE   Manual (default, the official App Store profile) or Automatic.
 //                      Only the Release configuration uses it; Debug is always Automatic.
 //                      Xcode Cloud needs Automatic.
+//   MA_PERSONAL_TEAM   NO (default) or YES. YES signs for a free Personal Team, which cannot
+//                      sign the CarPlay, Siri and Associated Domains entitlements. The app then
+//                      has no entitlements and skips its Siri calls, which crash without the
+//                      Siri entitlement. Universal Links do not open the app.
 TEAM_ID = $(MA_TEAM_ID:default=GUYFAK8DC6)
 DEVELOPMENT_TEAM = $(TEAM_ID)
 PRODUCT_BUNDLE_IDENTIFIER = $(MA_BUNDLE_ID:default=io.music-assistant.mobile-client)
@@ -30,7 +34,14 @@ APP_NAME = MusicAssistantClient
 
 MA_ENTITLEMENTS_YES = iosApp/CarPlay.entitlements
 MA_ENTITLEMENTS_NO = iosApp/NoCarPlay.entitlements
-MA_APP_ENTITLEMENTS = $(MA_ENTITLEMENTS_$(MA_CARPLAY:default=YES))
+MA_TEAM_ENTITLEMENTS_NO = $(MA_ENTITLEMENTS_$(MA_CARPLAY:default=YES))
+MA_TEAM_ENTITLEMENTS_YES =
+MA_APP_ENTITLEMENTS = $(MA_TEAM_ENTITLEMENTS_$(MA_PERSONAL_TEAM:default=NO))
+
+// Info.plist gives this to the app as MASiriEnabled (see SiriAvailability in iOSApp.swift).
+MA_SIRI_ENABLED_NO = YES
+MA_SIRI_ENABLED_YES = NO
+MA_SIRI_ENABLED = $(MA_SIRI_ENABLED_$(MA_PERSONAL_TEAM:default=NO))
 
 MA_RELEASE_SIGNING = $(MA_SIGNING_STYLE:default=Manual)
 MA_SIGN_STYLE_Manual = Manual
