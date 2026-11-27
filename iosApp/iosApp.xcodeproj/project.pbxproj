@@ -42,6 +42,9 @@
 		E8RCH0012F1A000000000001 /* RemoteCommandHandlerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8RCH0002F1A000000000002 /* RemoteCommandHandlerStore.swift */; };
 		E8RCH0012F1A000000000003 /* RemoteCommandHandlerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8RCH0002F1A000000000002 /* RemoteCommandHandlerStore.swift */; };
 		E8RCH0012F1A000000000004 /* RemoteCommandHandlerStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8RCH0002F1A000000000005 /* RemoteCommandHandlerStoreTests.swift */; };
+		0F1E2A0030000000000000A1 /* OrientationPolicy.swift in iosApp Sources */ = {isa = PBXBuildFile; fileRef = 0F1E2A0030000000000000A0 /* OrientationPolicy.swift */; };
+		0F1E2A0030000000000000A2 /* OrientationPolicy.swift in iosAppTests Sources */ = {isa = PBXBuildFile; fileRef = 0F1E2A0030000000000000A0 /* OrientationPolicy.swift */; };
+		0F1E2A0030000000000000A4 /* OrientationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F1E2A0030000000000000A3 /* OrientationPolicyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -75,6 +78,8 @@
 		E9ART003000000000000001 /* NativeArtworkPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeArtworkPresentationTests.swift; sourceTree = "<group>"; };
 		E8RCH0002F1A000000000002 /* RemoteCommandHandlerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCommandHandlerStore.swift; sourceTree = "<group>"; };
 		E8RCH0002F1A000000000005 /* RemoteCommandHandlerStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCommandHandlerStoreTests.swift; sourceTree = "<group>"; };
+		0F1E2A0030000000000000A0 /* OrientationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrientationPolicy.swift; sourceTree = "<group>"; };
+		0F1E2A0030000000000000A3 /* OrientationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrientationPolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -122,6 +127,7 @@
 				2FE624765BDE4DC4138CA710 /* NowPlayingInfoStoreTests.swift */,
 				E9ART003000000000000001 /* NativeArtworkPresentationTests.swift */,
 				C8FCC19A2F18C88B00185678 /* PCMChunkerTests.swift */,
+				0F1E2A0030000000000000A3 /* OrientationPolicyTests.swift */,
 				C8CP00072F1A000000000005 /* CarPlayNavigationCoordinatorTests.swift */,
 				E8RCH0002F1A000000000005 /* RemoteCommandHandlerStoreTests.swift */,
 			);
@@ -144,6 +150,7 @@
 				42799AB246E5F90AF97AA0EF /* Frameworks */,
 				E184B96B79725950AACD5BE7 /* NowPlayingInfoStore.swift */,
 				C8FCC1992F18C88B00185678 /* PCMChunker.swift */,
+				0F1E2A0030000000000000A0 /* OrientationPolicy.swift */,
 				E8RCH0002F1A000000000002 /* RemoteCommandHandlerStore.swift */,
 				6697875A889242950A65544F /* iosAppTests */,
 			);
@@ -335,6 +342,8 @@
 				E9ART001000000000000002 /* NativeArtworkPresentation.swift in iosAppTests Sources */,
 				E9ART001000000000000003 /* NativeArtworkPresentationTests.swift in Sources */,
 				C29F123E61DAA17B671EC958 /* PCMChunkerTests.swift in Sources */,
+				0F1E2A0030000000000000A4 /* OrientationPolicyTests.swift in Sources */,
+				0F1E2A0030000000000000A2 /* OrientationPolicy.swift in iosAppTests Sources */,
 				C8CP00052F1A000000000005 /* CarPlayNavigationCoordinatorTests.swift in Sources */,
 				C29F123E61DAA17B671EC956 /* PCMChunker.swift in Sources */,
 				D8CP1002F1A000000000002 /* CarPlayNavigationCoordinator.swift in Sources */,
@@ -357,6 +366,7 @@
 				C8FCC1952F17E001005E8312 /* NativeAudioController.swift in Sources */,
 				E8RCH0012F1A000000000001 /* RemoteCommandHandlerStore.swift in Sources */,
 				C29F123E61DAA17B671EC957 /* PCMChunker.swift in Sources */,
+				0F1E2A0030000000000000A1 /* OrientationPolicy.swift in iosApp Sources */,
 				C8OA00022F1B000000000002 /* OAuthWebSession.swift in Sources */,
 				C8OA00022F1B000000000004 /* LocalNetworkProbe.swift in Sources */,
 				C8OA00022F1B000000000006 /* MassServiceBrowser.swift in Sources */,

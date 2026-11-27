@@ -134,7 +134,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     /// Key written by the shared Kotlin `SettingsRepository`. The general settings
     /// store is backed by `NSUserDefaults.standard` (see provideSettings.ios.kt),
     /// so reading it here needs no Kotlin bridge.
-    private static let allowLandscapeKey = "allow_landscape_all_devices"
+    fileprivate static let allowLandscapeKey = "allow_landscape_all_devices"
 
     private var defaultsObserver: NSObjectProtocol?
 
@@ -165,9 +165,12 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         // Never constrain the CarPlay scene.
-        guard window?.windowScene?.session.role == .windowApplication else { return .all }
-        if UIDevice.current.userInterfaceIdiom != .phone { return .all }
-        return UserDefaults.standard.bool(forKey: AppDelegate.allowLandscapeKey) ? .all : .portrait
+        guard let scene = window?.windowScene, scene.session.role == .windowApplication else { return .all }
+        // iOS 27 asks the scene delegate instead (PhoneSceneDelegate); this path serves iOS 18 to 26.
+        return OrientationPolicy.mask(
+            horizontalSizeClass: scene.traitCollection.horizontalSizeClass,
+            allowLandscape: UserDefaults.standard.bool(forKey: AppDelegate.allowLandscapeKey)
+        )
     }
 
     /// Asks every foreground window to re-read the mask above.
@@ -195,6 +198,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             return config
         }
         let config = UISceneConfiguration(name: "Default", sessionRole: connectingSceneSession.role)
+        config.delegateClass = PhoneSceneDelegate.self
         return config
     }
 
@@ -212,6 +216,37 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         }
         os_log("AppDelegate.handlerFor: no handler for this intent — returning nil", log: siriLog, type: .error)
         return nil
+    }
+}
+
+/// Scene delegate of the phone window. SwiftUI's `WindowGroup` keeps owning the window and
+/// forwards its own scene callbacks, so deep links still reach `.onOpenURL`.
+final class PhoneSceneDelegate: NSObject, UIWindowSceneDelegate {
+    private var sizeClassRegistration: UITraitChangeRegistration?
+
+    func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        // Folding or unfolding moves the window between displays with different size classes.
+        // The system does not re-read the mask on its own, so ask for it.
+        sizeClassRegistration = windowScene.registerForTraitChanges(
+            [UITraitHorizontalSizeClass.self]
+        ) { (scene: UIWindowScene, _) in
+            scene.windows.compactMap { $0.rootViewController }
+                .forEach { $0.setNeedsUpdateOfSupportedInterfaceOrientations() }
+        }
+    }
+
+    /// iOS 27 replaces the app-level `supportedInterfaceOrientationsFor` with this method.
+    @available(iOS 27.0, *)
+    func supportedInterfaceOrientations(for windowScene: UIWindowScene) -> UIInterfaceOrientationMask {
+        OrientationPolicy.mask(
+            horizontalSizeClass: windowScene.traitCollection.horizontalSizeClass,
+            allowLandscape: UserDefaults.standard.bool(forKey: AppDelegate.allowLandscapeKey)
+        )
     }
 }
 
@@ -356,6 +391,9 @@ struct iOSApp: App {
                         PendingURL.url = url
                     }
                 }
+                // Without this, SwiftUI opens a new window for a link when no window claims it.
+                // The app has one player and one session, so the open window takes every link.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
     }
 }
