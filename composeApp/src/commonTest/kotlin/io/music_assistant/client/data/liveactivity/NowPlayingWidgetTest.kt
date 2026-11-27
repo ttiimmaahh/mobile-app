@@ -44,9 +44,10 @@ class SelectWidgetPlayerTest {
     }
 
     @Test
-    fun anIdleStoppedPlayerIsNothingPlaying() {
-        assertNull(selectWidgetPlayer(remote(playing = false, idle = true)))
-        assertNull(selectWidgetPlayer(remote(playing = false, idle = true, isLocal = true)))
+    fun anIdlePlayerWithAnItemStaysSoPlayCanResumeIt() {
+        // AirPlay players report idle as soon as they pause.
+        assertNotNull(selectWidgetPlayer(remote(playing = false, idle = true)))
+        assertNotNull(selectWidgetPlayer(remote(playing = false, idle = true, isLocal = true)))
     }
 
     @Test
@@ -107,14 +108,14 @@ class NowPlayingWidgetFlowTest {
     }
 
     @Test
-    fun noSelectionAndIdleBothGiveNull() = runTest {
+    fun noSelectionGivesNullAndIdleKeepsTheItem() = runTest {
         val selected = MutableStateFlow<PlayerData?>(remote())
         val out = mutableListOf<NowPlayingWidgetContent?>()
         collectInto(this, selected, out)
         assertNotNull(out.last())
 
         selected.value = remote(playing = false, idle = true)
-        assertNull(out.last())
+        assertEquals(false, out.last()?.content?.isPlaying)
         selected.value = remote()
         assertNotNull(out.last())
         selected.value = null

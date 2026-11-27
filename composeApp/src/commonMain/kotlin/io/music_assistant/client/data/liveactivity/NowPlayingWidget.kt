@@ -32,9 +32,13 @@ data class NowPlayingWidgetUpdate(val content: NowPlayingWidgetContent?, val isC
 
 /**
  * The player that the widgets show, or null for "nothing playing": no selection, an unreachable
- * player, a stopped (idle) one, or one without media. A paused player stays, with no timeout.
+ * player, or one without media (no current queue item, an ended queue). A paused player stays,
+ * with no timeout, and so does an idle one: some players (AirPlay) report idle as soon as they
+ * pause, and the widget must still offer Play for the item. This differs from the Live Activity
+ * ([isShowable]), which leaves the Lock Screen when the player stops.
  */
-internal fun selectWidgetPlayer(selected: PlayerData?): PlayerData? = selected?.takeIf { it.isShowable() }
+internal fun selectWidgetPlayer(selected: PlayerData?): PlayerData? =
+    selected?.takeIf { it.player.isAvailable && it.hasLiveActivityMedia() }
 
 /** A widget content with the time of the Kotlin clock at which its position was read. */
 internal data class AnchoredWidgetContent(val widget: NowPlayingWidgetContent?, val anchorMs: Long)
