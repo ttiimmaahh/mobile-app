@@ -340,6 +340,12 @@ struct iOSApp: App {
         LiveActivityCommandHandler.install()
         MainActor.assumeIsolated { LiveActivityCoordinator.shared.start() }
 
+        // The Now Playing widgets follow the selected player. Without an App Group (the default
+        // build) the writer does nothing. Like the Live Activity, their buttons can start this
+        // process in the background, so the command handler is installed here too.
+        WidgetCommandHandler.install()
+        MainActor.assumeIsolated { WidgetSnapshotWriter.shared.start() }
+
         // App-wide, so it belongs here for the same reason bootstrapKmp() does:
         // a CarPlay-only cold launch never connects the WindowGroup, so anything
         // installed from a SwiftUI callback is unreachable on that path. The handler

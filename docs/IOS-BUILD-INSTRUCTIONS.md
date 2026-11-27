@@ -182,6 +182,7 @@ To build with your own Apple developer account, set these values:
 | `MA_CARPLAY` | `YES` signs with the CarPlay audio entitlement. `NO` signs without it. | `YES` |
 | `MA_SIGNING_STYLE` | `Manual` or `Automatic`. Only the Release configuration uses it. | `Manual` |
 | `MA_PERSONAL_TEAM` | `YES` signs for a free Personal Team. `NO` signs for a paid team. | `NO` |
+| `MA_WIDGETS` | `YES` builds the Now Playing widgets with an App Group (`group.<bundle id>`). Your App ID and the one of the widget extension need the App Group capability. `NO` signs without it, and the widgets show no data. | `NO` |
 
 Apple grants the CarPlay audio entitlement to each account on request. If your account does not have it, set `MA_CARPLAY = NO`.
 A free Personal Team cannot sign the CarPlay, Siri and Associated Domains entitlements. With `MA_PERSONAL_TEAM = YES`, the app has no entitlements, and it does not call Siri, because a Siri call without the Siri entitlement crashes the app. Siri, CarPlay and Universal Links then do not work. Universal Links open the website instead of the app.

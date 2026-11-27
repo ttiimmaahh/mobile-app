@@ -26,7 +26,7 @@ enum ArtworkThumbnail {
         return nil
     }
 
-    private static func squareImage(from image: UIImage, edge: CGFloat) -> UIImage? {
+    static func squareImage(from image: UIImage, edge: CGFloat) -> UIImage? {
         let source = image.size
         guard source.width > 0, source.height > 0 else { return nil }
         let side = min(source.width, source.height)

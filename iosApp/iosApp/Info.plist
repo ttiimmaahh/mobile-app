@@ -68,6 +68,8 @@
 	<true/>
 	<key>MASiriEnabled</key>
 	<string>$(MA_SIRI_ENABLED)</string>
+	<key>MAAppGroup</key>
+	<string>$(MA_APP_GROUP_VALUE)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ma-preflight._tcp</string>

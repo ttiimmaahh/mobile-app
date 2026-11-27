@@ -8,6 +8,20 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Next track" } }
       }
     },
+    "Not playing" : {
+      "comment" : "Shown by the Now Playing widget when no player plays or is paused.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not playing" } }
+      }
+    },
+    "Now Playing" : {
+      "comment" : "Name of the Now Playing widget in the widget gallery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Now Playing" } }
+      }
+    },
     "Open to refresh" : {
       "comment" : "Shown in place of the progress bar when the Live Activity could not be updated for a while.",
       "extractionState" : "manual",
@@ -48,6 +62,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Previous track" } }
+      }
+    },
+    "Shows what the player that you selected in the app plays, with playback buttons." : {
+      "comment" : "Description of the Now Playing widget in the widget gallery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shows what the player that you selected in the app plays, with playback buttons." } }
       }
     },
     "Stop" : {

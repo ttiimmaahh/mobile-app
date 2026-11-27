@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 
 private const val QUEUE = "queue-1"
 
-private fun remote(
+internal fun remote(
     id: String = "remote",
     playing: Boolean = true,
     idle: Boolean = false,
@@ -94,7 +94,7 @@ private fun remote(
     )
 }
 
-private fun media(title: String?, artist: String? = null) = PlayerMedia(
+internal fun media(title: String?, artist: String? = null) = PlayerMedia(
     title = title,
     artist = artist,
     album = null,
