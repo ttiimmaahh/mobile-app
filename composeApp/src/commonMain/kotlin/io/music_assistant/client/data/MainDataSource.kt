@@ -15,8 +15,10 @@ import io.music_assistant.client.data.factory.QueueFactory
 import io.music_assistant.client.data.liveactivity.LiveActivityInput
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
+import io.music_assistant.client.data.liveactivity.isSignedOut
 import io.music_assistant.client.data.liveactivity.liveActivityFlow
 import io.music_assistant.client.data.liveactivity.nowPlayingWidgetFlow
+import io.music_assistant.client.data.liveactivity.widgetAbsenceConfirmed
 import io.music_assistant.client.data.model.client.ImageType
 import io.music_assistant.client.data.model.client.Player
 import io.music_assistant.client.data.model.client.PlayerData
@@ -493,8 +495,9 @@ class MainDataSource(
         val ready = combine(apiClient.isReadyForCommands, _playersData) { connected, players ->
             connected && players is DataState.Data
         }
-        combine(content, ready) { value, isReady ->
-            NowPlayingWidgetUpdate(value, isConfirmed = value != null || isReady)
+        val signedOut = apiClient.sessionState.map { it.isSignedOut() }
+        combine(content, ready, signedOut) { value, isReady, isSignedOut ->
+            NowPlayingWidgetUpdate(value, isConfirmed = widgetAbsenceConfirmed(value != null, isReady, isSignedOut))
         }.distinctUntilChanged()
     }
 

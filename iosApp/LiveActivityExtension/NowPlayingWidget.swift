@@ -35,6 +35,8 @@ struct NowPlayingEntry: TimelineEntry {
 }
 
 struct NowPlayingProvider: TimelineProvider {
+    static let refreshInterval: TimeInterval = 15 * 60
+
     func placeholder(in context: Context) -> NowPlayingEntry {
         NowPlayingEntry(date: Date(), snapshot: .sample, artwork: nil)
     }
@@ -44,7 +46,8 @@ struct NowPlayingProvider: TimelineProvider {
     }
 
     /// One entry, and a second at the date that a "playing" snapshot stops being believable, so
-    /// the widget shows it as not playing without the app. The app reloads for everything else.
+    /// the widget shows it as not playing without the app. The app reloads for everything else, and
+    /// WidgetKit asks again after 15 minutes in case a reload was missed.
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
         let now = Date()
         let first = load(at: now)
@@ -52,7 +55,8 @@ struct NowPlayingProvider: TimelineProvider {
         if let stale = first.content?.staleDate, stale > now {
             entries.append(NowPlayingEntry(date: stale.addingTimeInterval(1), snapshot: first.snapshot, artwork: first.artwork))
         }
-        completion(Timeline(entries: entries, policy: .never))
+        // A reload that the app missed (it was suspended, or WidgetKit dropped it) is picked up later.
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
     }
 
     private func load(at date: Date) -> NowPlayingEntry {
@@ -151,24 +155,26 @@ private struct SmallView: View {
     let artwork: UIImage?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Artwork(image: artwork)
-                .frame(width: 60, height: 60)
-            Spacer(minLength: 4)
-            HStack(alignment: .bottom, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(snapshot.title)
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(2)
-                        .widgetAccentable()
-                    Text(snapshot.playerName)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        GeometryReader { proxy in
+            VStack(alignment: .leading, spacing: 6) {
+                // The cover fills the top, like the small widget of Apple Music.
+                Artwork(image: artwork)
+                    .frame(width: proxy.size.height * 0.6, height: proxy.size.height * 0.6)
+                HStack(alignment: .bottom, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(snapshot.title)
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                            .widgetAccentable()
+                        Text(snapshot.playerName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    PlayPauseButton(snapshot: snapshot, date: date, diameter: 32)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                PlayPauseButton(snapshot: snapshot, date: date, diameter: 34)
             }
         }
     }
@@ -250,6 +256,31 @@ private enum SkipDirection {
     case previous, next
 }
 
+/// The main button. It sends what it shows (`mainCommand`), so a stale widget that shows Play
+/// can only play, and one that shows Pause can only pause.
+private struct MainTransportButton<Label: View>: View {
+    let snapshot: NowPlayingSnapshot
+    let date: Date
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        let playing = snapshot.effectiveIsPlaying(at: date)
+        Group {
+            switch snapshot.mainCommand(at: date) {
+            case .pause:
+                Button(intent: WidgetPauseIntent(playerId: snapshot.playerId), label: label)
+            case .stop:
+                Button(intent: WidgetStopIntent(playerId: snapshot.playerId), label: label)
+            default:
+                Button(intent: WidgetPlayIntent(playerId: snapshot.playerId), label: label)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!snapshot.canTogglePlayback)
+        .accessibilityLabel(PlayPauseButton.label(playing: playing, showsStop: snapshot.showsStop))
+    }
+}
+
 private struct PlayPauseButton: View {
     let snapshot: NowPlayingSnapshot
     let date: Date
@@ -257,16 +288,13 @@ private struct PlayPauseButton: View {
 
     var body: some View {
         let playing = snapshot.effectiveIsPlaying(at: date)
-        Button(intent: WidgetTogglePlaybackIntent(playerId: snapshot.playerId)) {
+        MainTransportButton(snapshot: snapshot, date: date) {
             Image(systemName: Self.symbol(playing: playing, showsStop: snapshot.showsStop))
                 .font(.system(size: diameter * 0.42, weight: .semibold))
                 .frame(width: diameter, height: diameter)
                 .background(.fill.tertiary, in: Circle())
         }
-        .buttonStyle(.plain)
         .widgetAccentable()
-        .disabled(!snapshot.canTogglePlayback)
-        .accessibilityLabel(Self.label(playing: playing, showsStop: snapshot.showsStop))
     }
 
     static func symbol(playing: Bool, showsStop: Bool) -> String {
@@ -340,14 +368,11 @@ private struct CircularView: View {
         ZStack {
             AccessoryWidgetBackground()
             ring(playing: playing)
-            Button(intent: WidgetTogglePlaybackIntent(playerId: snapshot.playerId)) {
+            MainTransportButton(snapshot: snapshot, date: date) {
                 Image(systemName: PlayPauseButton.symbol(playing: playing, showsStop: snapshot.showsStop))
                     .font(.system(size: 16, weight: .bold))
                     .widgetAccentable()
             }
-            .buttonStyle(.plain)
-            .disabled(!snapshot.canTogglePlayback)
-            .accessibilityLabel(PlayPauseButton.label(playing: playing, showsStop: snapshot.showsStop))
         }
     }
 

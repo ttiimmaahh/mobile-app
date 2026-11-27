@@ -169,23 +169,92 @@ final class NowPlayingSnapshotTests: XCTestCase {
 
     // MARK: - Artwork
 
-    func testArtworkNameFollowsTheKeyAndOldFilesGo() throws {
-        let store = try temporaryStore()
+    func testArtworkNameFollowsTheKey() {
         let first = NowPlayingSnapshotStore.artworkFileName(forKey: "track-1|https://x/a.jpg")
         let second = NowPlayingSnapshotStore.artworkFileName(forKey: "track-2|https://x/b.jpg")
         XCTAssertEqual(first, NowPlayingSnapshotStore.artworkFileName(forKey: "track-1|https://x/a.jpg"))
         XCTAssertNotEqual(first, second)
+    }
 
-        try store.writeArtwork(Data([1]), fileName: first)
-        try store.writeArtwork(Data([2]), fileName: second)
-        try store.write(playing())
-        store.removeArtwork(keeping: second)
+    private func exists(_ store: NowPlayingSnapshotStore, _ cover: String) throws -> Bool {
+        FileManager.default.fileExists(atPath: try XCTUnwrap(store.artworkURL(fileName: cover)).path)
+    }
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(store.artworkURL(fileName: first)).path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(store.artworkURL(fileName: second)).path))
-        XCTAssertNotNil(store.read(), "the snapshot is not an artwork file")
+    private func snapshot(cover: String?) -> NowPlayingSnapshot {
+        var value = playing()
+        value.artworkFileName = cover
+        return value
+    }
 
-        store.removeArtwork()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(store.artworkURL(fileName: second)).path))
+    func testPublisherWritesTheJsonBeforeItDeletesAnyCover() throws {
+        let store = try temporaryStore()
+        var publisher = NowPlayingPublisher(store: store)
+        try store.writeArtwork(Data([1]), fileName: "artwork-aaaa.jpg")
+        try publisher.publish(snapshot(cover: "artwork-aaaa.jpg"))
+        try store.writeArtwork(Data([2]), fileName: "artwork-bbbb.jpg")
+
+        // At the moment covers are deleted, the JSON on disk must already name the new cover.
+        var namedAtRemoval: String?
+        publisher.beforeRemovingCovers = { namedAtRemoval = store.read()?.artworkFileName }
+        try publisher.publish(snapshot(cover: "artwork-bbbb.jpg"))
+
+        XCTAssertEqual(namedAtRemoval, "artwork-bbbb.jpg")
+    }
+
+    func testPublisherKeepsTheCoverBeforeTheCurrentOneAndDeletesOlderOnes() throws {
+        let store = try temporaryStore()
+        var publisher = NowPlayingPublisher(store: store)
+        for name in ["artwork-aaaa.jpg", "artwork-bbbb.jpg", "artwork-cccc.jpg"] {
+            try store.writeArtwork(Data([1]), fileName: name)
+            try publisher.publish(snapshot(cover: name))
+        }
+        // A widget that still draws the old JSON can name the previous cover: it must exist.
+        XCTAssertTrue(try exists(store, "artwork-cccc.jpg"))
+        XCTAssertTrue(try exists(store, "artwork-bbbb.jpg"))
+        XCTAssertFalse(try exists(store, "artwork-aaaa.jpg"))
+        XCTAssertNotNil(store.read(), "the snapshot is not a cover")
+    }
+
+    func testPublisherKeepsTheCoversWhenTheNextItemHasNone() throws {
+        let store = try temporaryStore()
+        var publisher = NowPlayingPublisher(store: store)
+        try store.writeArtwork(Data([1]), fileName: "artwork-aaaa.jpg")
+        try publisher.publish(snapshot(cover: "artwork-aaaa.jpg"))
+        try publisher.publish(snapshot(cover: nil))
+        XCTAssertTrue(try exists(store, "artwork-aaaa.jpg"))
+    }
+
+    func testNothingPlayingIsWrittenBeforeEveryCoverGoes() throws {
+        let store = try temporaryStore()
+        var publisher = NowPlayingPublisher(store: store)
+        try store.writeArtwork(Data([1]), fileName: "artwork-aaaa.jpg")
+        try publisher.publish(snapshot(cover: "artwork-aaaa.jpg"))
+
+        var nothingAtRemoval: Bool?
+        publisher.beforeRemovingCovers = { nothingAtRemoval = store.read()?.nothing }
+        try publisher.publish(.nothingPlaying(writtenAt: anchor))
+
+        XCTAssertEqual(nothingAtRemoval, true)
+        XCTAssertFalse(try exists(store, "artwork-aaaa.jpg"))
+        XCTAssertEqual(store.read()?.nothing, true)
+    }
+
+    // MARK: - Main button
+
+    func testMainButtonSendsWhatItShows() {
+        XCTAssertEqual(playing().mainCommand(at: anchor), .pause)
+        XCTAssertEqual(playing(isPlaying: false).mainCommand(at: anchor), .play)
+        var radio = playing(duration: nil, elapsed: nil)
+        radio.showsStop = true
+        XCTAssertEqual(radio.mainCommand(at: anchor), .stop)
+        radio.isPlaying = false
+        XCTAssertEqual(radio.mainCommand(at: anchor), .play)
+    }
+
+    func testStalePlayingSnapshotShowsPlayAndSoSendsPlayNeverPause() {
+        let snapshot = playing()
+        let stale = anchor.addingTimeInterval(150 + NowPlayingWidgetConstants.staleMargin + 1)
+        XCTAssertEqual(snapshot.mainCommand(at: anchor.addingTimeInterval(10)), .pause)
+        XCTAssertEqual(snapshot.mainCommand(at: stale), .play)
     }
 }

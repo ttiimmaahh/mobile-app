@@ -2,6 +2,8 @@ package io.music_assistant.client.data.liveactivity
 
 import io.music_assistant.client.data.PlayerPositionTracker
 import io.music_assistant.client.data.model.client.PlayerData
+import io.music_assistant.client.ui.compose.common.action.PlayerAction
+import io.music_assistant.client.utils.SessionState
 import io.music_assistant.client.utils.monotonicMs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -79,3 +81,42 @@ internal fun nowPlayingWidgetFlow(
         }
         .distinctUntilChanged(::sameWidgetContent)
         .map { it.widget }
+
+/**
+ * The user signed out or has no server configured. Only these are intent. A background or
+ * error disconnect keeps the last data, and the app start (`Initial`) knows nothing yet.
+ */
+internal fun SessionState.isSignedOut(): Boolean =
+    this == SessionState.Disconnected.ByUser || this == SessionState.Disconnected.NoServerData
+
+/**
+ * Whether "no content" is an answer ([NowPlayingWidgetUpdate.isConfirmed]): the session and the
+ * player list are ready, or the user is signed out, which empties the list for good.
+ */
+internal fun widgetAbsenceConfirmed(hasContent: Boolean, isReady: Boolean, isSignedOut: Boolean): Boolean =
+    hasContent || isReady || isSignedOut
+
+/**
+ * A button of the widget, as the widget renders it. The widget can be out of date, so a button
+ * names what it shows (Play, Pause, Stop), never "toggle". [widgetPlayerAction] decides against
+ * the fresh player state.
+ */
+enum class WidgetCommand { PLAY, PAUSE, STOP, NEXT, PREVIOUS }
+
+/**
+ * The action to send for [command] against the fresh state of [data], or null to send nothing.
+ * Play does nothing to a player that plays, Pause and Stop do nothing to one that does not, so
+ * a widget that shows an old state can never undo what the player does now. Pause of content
+ * that cannot pause is a stop, like the main button of the player.
+ */
+internal fun widgetPlayerAction(data: PlayerData, command: WidgetCommand): PlayerAction? {
+    val playing = data.player.isPlaying
+    return when (command) {
+        WidgetCommand.PLAY -> PlayerAction.Play.takeUnless { playing }
+        WidgetCommand.PAUSE ->
+            if (playing) (if (data.canPauseContent) PlayerAction.Pause else PlayerAction.Stop) else null
+        WidgetCommand.STOP -> PlayerAction.Stop.takeIf { playing }
+        WidgetCommand.NEXT -> PlayerAction.Next
+        WidgetCommand.PREVIOUS -> PlayerAction.Previous
+    }
+}

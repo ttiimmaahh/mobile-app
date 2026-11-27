@@ -23,6 +23,8 @@ import io.music_assistant.client.data.executeLocalPlayerDispatch
 import io.music_assistant.client.data.liveactivity.LiveActivityCommand
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
+import io.music_assistant.client.data.liveactivity.WidgetCommand
+import io.music_assistant.client.data.liveactivity.widgetPlayerAction
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.QueueOption
@@ -353,7 +355,7 @@ object KmpHelper : KoinComponent {
         playerId: String,
         command: LiveActivityCommand,
         completion: (Boolean) -> Unit,
-    ) = sendPlayerCommand(playerId, command, allowLocal = false, completion)
+    ) = sendPlayerCommand(playerId, allowLocal = false, completion) { command.toPlayerAction(it) }
 
     /**
      * Subscribe to the Now Playing widgets: the selected player of the app, local or remote,
@@ -370,23 +372,29 @@ object KmpHelper : KoinComponent {
 
     /**
      * A button of a Now Playing widget, from an `AudioPlaybackIntent` that may run in a process
-     * that just started. Like [sendLiveActivityCommand], but the built-in player of the device
-     * is a valid target too: it takes the local command path (`MainDataSource.playerAction`),
+     * that just started. The button names what it shows ([WidgetCommand]), and the action comes
+     * from the fresh player state (`widgetPlayerAction`), so an old widget cannot pause a player
+     * that plays now or start one that was paused. Like [sendLiveActivityCommand], but the
+     * built-in player of the device is a valid target too: it takes the local command path (`MainDataSource.playerAction`),
      * the one that the lock screen buttons and CarPlay use, which owns the optimistic state,
      * the hold of the audio and the offline queue. That path does not report back, so for the
      * local player [completion] only means that the command was handed over.
      */
     fun sendWidgetCommand(
         playerId: String,
-        command: LiveActivityCommand,
+        command: WidgetCommand,
         completion: (Boolean) -> Unit,
-    ) = sendPlayerCommand(playerId, command, allowLocal = true, completion)
+    ) = sendPlayerCommand(playerId, allowLocal = true, completion) { widgetPlayerAction(it, command) }
 
+    /**
+     * [resolve] picks the action from the fresh state of the target, or null to send nothing,
+     * which counts as taken: the player is already where the command wants it.
+     */
     private fun sendPlayerCommand(
         playerId: String,
-        command: LiveActivityCommand,
         allowLocal: Boolean,
         completion: (Boolean) -> Unit,
+        resolve: (PlayerData) -> PlayerAction?,
     ) {
         mainScope.launch {
             val taken = try {
@@ -398,19 +406,21 @@ object KmpHelper : KoinComponent {
                     val target = (players as? DataState.Data)?.data?.byId(playerId)
                         // The Live Activity shows a remote player. Never turn a tap into a local command.
                         ?.takeIf { (allowLocal || !it.isLocal) && it.player.isAvailable }
+                    val action = target?.let(resolve)
                     when {
                         target == null -> false
+                        action == null -> true
                         target.isLocal -> {
-                            mainDataSource.playerAction(target, command.toPlayerAction(target))
+                            mainDataSource.playerAction(target, action)
                             true
                         }
-                        else -> mainDataSource.sendRemotePlayerAction(target, command.toPlayerAction(target))
+                        else -> mainDataSource.sendRemotePlayerAction(target, action)
                     }
                 } ?: false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log.w(e) { "Player command $command failed" }
+                log.w(e) { "Player command for $playerId failed" }
                 false
             }
             completion(taken)
