@@ -104,7 +104,7 @@ internal fun PlayerData.isShowable(): Boolean {
     return player.isAvailable && active && hasLiveActivityMedia()
 }
 
-private fun PlayerData.hasLiveActivityMedia(): Boolean = when (externalSource) {
+internal fun PlayerData.hasLiveActivityMedia(): Boolean = when (externalSource) {
     // No queue item: only the media that the source reports can be shown.
     null -> queueInfo?.activeItemId != null
     else -> !player.currentMedia?.title.isNullOrBlank()

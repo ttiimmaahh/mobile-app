@@ -361,7 +361,7 @@ actual class PlatformFeature {
 
   `MainDataSource.nowPlayingWidgetContent` (`nowPlayingWidgetFlow`, `data/liveactivity/`) is cold. It maps the
   selected player with `buildLiveActivityContent`, so queue items, external sources and the radio and long-form
-  rules are the same as in the Live Activity. A player shows if it is reachable, not idle and has media. There is
+  rules are the same as in the Live Activity. A player shows if it is reachable and has media (a current queue item, or a source with a title). An idle player keeps its item, because some players (AirPlay) report idle as soon as they pause, and the widget must still offer Play. The Live Activity does not show an idle player. There is
   no paused timeout. Playback that just goes on is not a new value (`sameWidgetContent`), a seek, a pause or new
   media is. `KmpHelper.observeNowPlayingWidget` gives `NowPlayingWidgetUpdate`, with the same `isConfirmed` rule.
 
