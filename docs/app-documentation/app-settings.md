@@ -10,6 +10,7 @@ The **Accent color** section sets the main color of the app. Tap a color to sele
 |---|---|
 | **Allow landscape on all devices** | Lets the app use landscape on all devices. This option is experimental, so some screens can look wrong in landscape. |
 | **Volume buttons control the selected player** | Android only. While the app is open and a different player than this device is selected, the volume buttons change the volume of that player. |
+| **Show playback on Lock Screen and Dynamic Island** | iOS only. Shows the player that you control as a Live Activity, with buttons for previous, play or pause, and next, while it plays on a speaker other than this device. A paused player stays for 10 minutes. This device already shows its own playback in the system player, so it has no Live Activity. The option is on by default. |
 | **Share logs** | Shares the diagnostic logs of the app. Use the logs to find a connection problem or to report a bug. |
 | **Share crash logs** | Shows only after a crash of the app. Shares the crash logs. Tap the **delete icon** next to it to delete the crash logs. |
 

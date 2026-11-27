@@ -42,6 +42,7 @@ class PlayerFactory(
             canMute = supportedFeatures.contains(PlayerFeature.VOLUME_MUTE) && muteControl != null && muteControl != PLAYER_CONTROL_NONE,
             queueId = activeSource ?: currentMedia?.sourceId,
             isPlaying = state == PlayerState.PLAYING,
+            isIdle = state == PlayerState.IDLE,
             isAnnouncing = announcementInProgress == true,
             canGroupWith = canGroupWith,
             groupMembers = groupMembers,

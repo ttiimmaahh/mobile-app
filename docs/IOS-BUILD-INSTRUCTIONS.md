@@ -224,6 +224,8 @@ The official release builds on GitHub Actions (`.github/workflows/ios-release.ym
 │   ├── AudioDecoders.swift              # PCM, Opus and FLAC decoders
 │   ├── NativeAudioController.swift      # AudioQueue player
 │   ├── NowPlayingCoordinator.swift      # Lock Screen and Control Center
+│   ├── LiveActivity/                    # Live Activity of a remote player (app side, shared state, App Intents)
+│   ├── LiveActivityExtension/           # Widget extension: Lock Screen and Dynamic Island UI
 │   ├── OAuthWebSession.swift            # OAuth sign-in session
 │   ├── iosAppTests/                     # XCTest suite
 │   ├── ci_scripts/ci_post_clone.sh      # Xcode Cloud hook

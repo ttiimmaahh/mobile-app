@@ -210,6 +210,10 @@ class SettingsViewModel(
     fun setVolumeKeysControlSelectedPlayer(enabled: Boolean) =
         settings.setVolumeKeysControlSelectedPlayer(enabled)
 
+    val liveActivityEnabled = settings.liveActivityEnabled
+
+    fun setLiveActivityEnabled(enabled: Boolean) = settings.setLiveActivityEnabled(enabled)
+
     // Connection method preference
     val preferredConnectionMethod = settings.preferredConnectionMethod
 

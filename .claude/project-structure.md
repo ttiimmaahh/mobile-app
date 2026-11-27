@@ -75,6 +75,7 @@ ui/compose/{feature}/
 |---------|---------|-----|
 | Local Player | Sendspin (`:sendspin-kmp`), `AudioTrackSink` | Sendspin, `AudioQueueSink` → `NativeAudioController.swift` |
 | Media session | `MainMediaPlaybackService`, `SharedMediaSessionManager` | `NowPlayingCoordinator.swift` |
+| Remote player on the lock screen | Media notification | Live Activity (`LiveActivityCoordinator.swift`, target `LiveActivityExtension`) |
 | Car Integration | Android Auto (`AndroidAutoPlaybackService`, `AutoLibrary`) | CarPlay |
 | Server discovery | `NsdManager` | `MassServiceBrowser.swift` (`NWBrowser`) |
 | Settings Storage | SharedPreferences | NSUserDefaults |
@@ -102,6 +103,10 @@ iosApp/iosApp/
 ├── ContentView.swift                                  # Compose host, DeviceChrome probe
 └── Info.plist                                         # Scenes, URL scheme
 iosApp/                                                # NativeAudioController, AudioDecoders, NowPlayingCoordinator
+iosApp/LiveActivity/                                   # Live Activity: attributes and state (shared with the extension and the tests),
+                                                       #   App Intents (shared), LiveActivityCoordinator, command handler, thumbnail
+iosApp/LiveActivityExtension/                          # Widget extension target `LiveActivityExtension`: Lock Screen and Dynamic Island UI
+                                                       #   (bundle id `<app id>.LiveActivity`, embedded in the app)
 
 composeApp/src/iosMain/
 └── kotlin/.../di/KmpHelper.kt                         # iOS bridge (audiobooks, radio, search, artwork, deep links)

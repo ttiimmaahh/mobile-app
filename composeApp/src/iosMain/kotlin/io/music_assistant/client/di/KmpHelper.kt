@@ -20,10 +20,14 @@ import io.music_assistant.client.data.NowPlayingModes
 import io.music_assistant.client.data.NowPlayingTrack
 import io.music_assistant.client.data.NowPlayingTransport
 import io.music_assistant.client.data.executeLocalPlayerDispatch
+import io.music_assistant.client.data.liveactivity.LiveActivityCommand
+import io.music_assistant.client.data.liveactivity.LiveActivityContent
 import io.music_assistant.client.data.model.client.MediaType
+import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.QueueOption
 import io.music_assistant.client.data.model.client.SortConfig
 import io.music_assistant.client.data.model.client.SubItemContext
+import io.music_assistant.client.data.model.client.byId
 import io.music_assistant.client.data.model.client.clientSorted
 import io.music_assistant.client.data.model.client.items.Album
 import io.music_assistant.client.data.model.client.items.AppMediaItem
@@ -55,6 +59,8 @@ import io.music_assistant.client.settings.carBulkActions
 import io.music_assistant.client.settings.carTapAction
 import io.music_assistant.client.settings.planCarItemDispatch
 import io.music_assistant.client.settings.toCarDispatch
+import io.music_assistant.client.ui.compose.common.DataState
+import io.music_assistant.client.ui.compose.common.action.PlayerAction
 import io.music_assistant.client.ui.compose.home.buildDisplayRows
 import io.music_assistant.client.ui.compose.home.upNext
 import io.music_assistant.client.ui.compose.home.visibleHomeFolders
@@ -74,6 +80,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -92,6 +99,9 @@ fun interface Cancellable { fun cancel() }
 
 /** CarPlay round-trip budget before a fetch surfaces a disconnected affordance. */
 private const val FETCH_TIMEOUT_MS = 5_000L
+
+/** Budget for a Live Activity button to find the session and the player. */
+private const val LIVE_ACTIVITY_COMMAND_TIMEOUT_MS = 10_000L
 
 /**
  * KmpHelper - Bridge for accessing Koin dependencies from Swift
@@ -313,6 +323,53 @@ object KmpHelper : KoinComponent {
 
     /** A tap on the CarPlay like button. See [NowPlayingLike] for what it does. */
     fun toggleNowPlayingLike() = mainDataSource.toggleNowPlayingLike()
+
+    // MARK: - Live Activity
+
+    /**
+     * Subscribe to the Live Activity content: the selected remote player while it plays or
+     * recently paused, else null. Replays on subscribe. A position is only sent again after a
+     * seek or a pause, because the Live Activity animates its progress by itself.
+     */
+    fun observeLiveActivity(onChanged: (LiveActivityContent?) -> Unit): Cancellable {
+        val job = mainScope.launch {
+            mainDataSource.liveActivityContent.collect { onChanged(it) }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    /**
+     * A button of the Live Activity, from an App Intent that may run in a process that just
+     * started. Wakes the command session, waits up to [LIVE_ACTIVITY_COMMAND_TIMEOUT_MS] for
+     * the session and the player list, then sends the command through the same path as the
+     * player buttons. [completion] gets false if the command could not be sent in time.
+     */
+    fun sendLiveActivityCommand(
+        playerId: String,
+        command: LiveActivityCommand,
+        completion: (Boolean) -> Unit,
+    ) {
+        mainScope.launch {
+            val sent = withTimeoutOrNull(LIVE_ACTIVITY_COMMAND_TIMEOUT_MS) {
+                serviceClient.requestCommandRecovery()
+                serviceClient.isReadyForCommands.first { it }
+                val players = mainDataSource.playersData.first { it is DataState.Data }
+                (players as? DataState.Data)?.data?.byId(playerId)
+            }?.let { data ->
+                mainDataSource.playerAction(data, command.toPlayerAction(data))
+                true
+            } ?: false
+            completion(sent)
+        }
+    }
+
+    private fun LiveActivityCommand.toPlayerAction(data: PlayerData): PlayerAction = when (this) {
+        LiveActivityCommand.NEXT -> PlayerAction.Next
+        LiveActivityCommand.PREVIOUS -> PlayerAction.Previous
+        // Stop for content that cannot pause, like the main button of the player.
+        LiveActivityCommand.TOGGLE_PLAYBACK ->
+            if (data.player.isPlaying && !data.canPauseContent) PlayerAction.Stop else PlayerAction.TogglePlayPause
+    }
 
     // MARK: - CarPlay Up Next
 

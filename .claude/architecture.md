@@ -294,6 +294,41 @@ actual class PlatformFeature {
   a failed load keeps the last answer. The plugin reads the new config before the reload, so the sheet
   loads the invite again right after a save. The guest side stays in the web frontend, because the server
   lets a guest control every player. See `.claude/party-guest-investigation.md`.
+- **Live Activity (iOS)**: a remote player has no system surface on iOS (the built-in player has the
+  system Now Playing item from `NowPlayingCoordinator`), so the app shows the player that the user controls as
+  a Live Activity on the Lock Screen and in the Dynamic Island, with Previous, Play/Pause and Next buttons.
+  `selectLiveActivityPlayer` (`data/liveactivity/`) is the one rule. There is no activity while the setting
+  `liveActivityEnabled` ("Show playback on Lock Screen and Dynamic Island", iOS only, on by default) is off or
+  while the built-in player plays. Otherwise the selected player (`selectedPlayerId`, the proxy for the last
+  player that the user touched) shows if it is remote, reachable and not idle (`Player.isIdle`, the server state
+  "idle", which is a stop and not a pause) and has media. A source in place of the queue needs a title from
+  `current_media`. A paused player keeps its activity for 10 minutes (`LIVE_ACTIVITY_PAUSED_KEEP_MS`) and then
+  loses it. `liveActivityFlow` joins these rules with the position anchors. It sends a new value for a change of
+  content, flags or play state, and for a seek (a position that differs from the projection of the last value
+  by 2 s or more), but never for playback that just goes on, because the activity animates its progress by
+  itself. `MainDataSource.liveActivityContent` is cold and only iOS collects it (`KmpHelper.observeLiveActivity`).
+  The button flags come from `transportState` and `mainTransport`, the same rules as the player buttons.
+
+  `LiveActivityCoordinator` (Swift, `iosApp/LiveActivity/`) starts, updates and ends the one activity. It
+  throttles updates to one a second and ends the activity 3 s after a `null` value, because a process that an App
+  Intent starts in the background sees `null` until the session connects. When the app goes to the background,
+  the activity gets one update with a stale date 30 s after the expected end of the track, because iOS then
+  suspends the app. A stale activity shows "Open to refresh" instead of the bar. A launch ends the activities that
+  do not match the first value. An activity cannot start while the app is in the background; the next change or
+  the return to the foreground tries again. The content state must encode to less than 4 KB with the
+  attributes. So `PlaybackActivityState` cuts the texts by UTF-8 bytes, uses short JSON keys, and carries the
+  artwork as a JPEG of at most 2400 bytes (`ArtworkThumbnail`, 96 px down to 48 px). The thumbnail comes from the
+  artwork pipeline (`NativeArtworkLoader`), not from a separate download, because a Live Activity cannot load
+  network images. A tap opens `musicassistant://app/players?player=<id>`.
+
+  The buttons are App Intents (`PlaybackIntents.swift`, `LiveActivityIntent`). They compile into the extension
+  too, but they run in the app process. They call `PlaybackCommandRouter`, which the app wires to
+  `LiveActivityCommandHandler`. That handler shows the play/pause change at once, then
+  `KmpHelper.sendLiveActivityCommand` wakes the command session, waits up to 10 s for the session and the
+  player list, and sends the command through `MainDataSource.playerAction`. Failure reverts the display. The
+  extension target needs its own App ID `<app id>.LiveActivity` and, for the Manual release signing, a profile
+  named by `MA_LA_SIGN_PROFILE_Manual` in `Config.xcconfig`. Its `CFBundleVersion` must equal the app's, so the
+  run script phase "Match app build number" copies it from the app Info.plist into the built extension plist.
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not

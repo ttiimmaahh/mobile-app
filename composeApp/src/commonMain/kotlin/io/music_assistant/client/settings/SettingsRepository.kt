@@ -423,6 +423,18 @@ class SettingsRepository(
         _allowLandscapeOnAllDevices.update { enabled }
     }
 
+    // iOS only: show the playback of the selected remote player on the Lock Screen and in the
+    // Dynamic Island. On by default, because a remote player has no other system surface on iOS.
+    private val _liveActivityEnabled = MutableStateFlow(
+        settings.getBoolean("live_activity_enabled", true),
+    )
+    val liveActivityEnabled = _liveActivityEnabled.asStateFlow()
+
+    fun setLiveActivityEnabled(enabled: Boolean) {
+        settings.putBoolean("live_activity_enabled", enabled)
+        _liveActivityEnabled.update { enabled }
+    }
+
     // Opt-in, Android only: while the app has window focus, the hardware volume keys change the
     // volume of the selected remote player instead of the phone volume.
     private val _volumeKeysControlSelectedPlayer = MutableStateFlow(
