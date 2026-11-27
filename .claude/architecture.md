@@ -320,7 +320,9 @@ actual class PlatformFeature {
   expected end of the track), and always while paused (the end of the 10 minute timeout, carried in
   `LiveActivityContent.pauseRemainingMs`). A stale activity shows "Open to refresh" instead of the bar. Every
   request and update sets the `relevanceScore` through `PlaybackActivityRelevance.score`: 100 while playing, 50
-  while paused, 10 when stale. The default of 0 loses the Dynamic Island to the status cards of other apps. Only a
+  while paused, 10 when stale. The score orders only the app's own activities (the app keeps one); the system
+  alone decides between the activities of different apps, and on a device that shows two (iPhone 18 Pro, the
+  outer display of iPhone Duo) a third app's card can stay off the Dynamic Island while it is on the Lock Screen. Only a
   push from the server could end an activity while the app is suspended, and the app does not use push, so a
   paused card can outlive its timeout until the app runs again, and then it ends at once. The artwork reloads
   through the shared loader when the media changes and when the app returns to the foreground, and encoding
