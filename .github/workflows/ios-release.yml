@@ -13,7 +13,11 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-26
+    # The iPhone Duo support (#1312) needs the iOS 27.1 SDK or newer. macos-26 has
+    # Xcode 26.x only, so a build there leaves the Duo code out without an error.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.merged == true &&
