@@ -241,7 +241,7 @@ fun CompactPlayerItem(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } ?: run {
-                        if (item.queueInfo?.currentItem?.isPlayable == showAdditionalControls) {
+                        if (item.queueInfo?.currentItem?.isPlayable == false) {
                             Text(
                                 modifier = Modifier.padding(horizontal = marqueeFade),
                                 text = stringResource(Res.string.queue_cannot_play),
