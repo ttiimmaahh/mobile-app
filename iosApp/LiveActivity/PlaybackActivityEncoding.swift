@@ -47,9 +47,10 @@ enum PlaybackActivityEncoding {
     }
 }
 
-/// How relevant the activity is, for the Dynamic Island, which shows one activity at a time. The
-/// default is 0, which loses against the status cards of other apps. A user who listens to a
-/// player wants it there, so it is high while playing, lower while paused, and lowest once the
+/// How relevant the activity is. ActivityKit uses the score to order the app's own activities on
+/// the Lock Screen and to pick which of them goes to the Dynamic Island; it does not rank the app
+/// against other apps, which the system decides alone. The app keeps one activity, so this is a
+/// statement of intent for the system: high while playing, lower while paused, lowest once the
 /// activity is stale and may show an old position.
 enum PlaybackActivityRelevance {
     static let playing = 100.0
