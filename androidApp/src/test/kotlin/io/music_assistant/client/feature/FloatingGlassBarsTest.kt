@@ -287,7 +287,9 @@ class FloatingGlassBarsTest {
         startFling()
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
 
-        // A touch on a tile would stop the fling, so another screen opens by the Search button.
+        // A touch on a tile would stop the fling, and the tiles have no click action to run without one, so another
+        // screen opens by the Search button. (That switch has no slide, so the guard for a list that is on screen but
+        // not on top is proven by ScrollEdgeReportTest, with a real swipe on a list whose entry is not on top.)
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.STANDALONE_TAG)
             .performSemanticsAction(SemanticsActions.OnClick)
         stepFrames(DETAIL_FRAMES)
@@ -304,12 +306,28 @@ class FloatingGlassBarsTest {
 
         clickVisibleTile()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithContentDescription(Res.string.common_back.get()).performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.onNodeWithContentDescription(
+            Res.string.common_back.get(),
+        ).performSemanticsAction(SemanticsActions.OnClick)
 
-        // The list keeps its position, and no scroll has happened since.
-        composeTestRule.onAllNodes(isAlbumTile).fetchSemanticsNodes().isNotEmpty()
-        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertExists()
+        // While the list comes back, and with no scroll since, the band is there for as long as the list is.
+        var framesWithList = 0
+        val trace = mutableListOf<String>()
+        repeat(MAX_FRAMES) {
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.waitForIdle()
+            if (composeTestRule.onAllNodes(isAlbumTile).fetchSemanticsNodes().any { it.layoutInfo.isPlaced }) {
+                framesWithList++
+                trace += composeTestRule.onAllNodes(hasTestTag(ScrollEdgeSemantics.TOP_TAG)).fetchSemanticsNodes().size.toString()
+            }
+        }
+        assertTrue("The list came back", framesWithList > 2)
+        // The reporter registers when the list has composed, so the first frame can lag by one. After that, always.
+        assertTrue("The band is there while the list is: $trace", trace.drop(1).all { it == "1" })
+        // It is the position that was restored: the first album is still above the screen.
+        val firstAlbum = composeTestRule.onAllNodes(hasContentDescription("Album \"Album 01\"", substring = true))
+        assertTrue(firstAlbum.fetchSemanticsNodes().none { it.layoutInfo.isPlaced && it.boundsInRoot.top >= 0f })
     }
 
     @Test
@@ -337,6 +355,12 @@ class FloatingGlassBarsTest {
             }
         }
         assertTrue(frames > 2)
+        // The collapse did happen and ended in the row: the capsule is beside the small tab capsule.
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+        val tabs = bounds(FloatingNavigationSemantics.TAB_CAPSULE_TAG)
+        val player = bounds(FloatingBarSemantics.TAG)
+        assertEquals("The capsule moved into the row", tabs.bottom.value, player.bottom.value, TOLERANCE)
+        assertEquals(ROW, player.height.value, TOLERANCE)
     }
 
     // A drag of four quick steps that does not let go: the velocity of a release needs several samples.
@@ -706,6 +730,7 @@ class FloatingGlassBarsTest {
         const val STILL_MILLIS = 300L
         const val FLING_FRAMES = 6
         const val DETAIL_FRAMES = 25
+        const val OVERLAP_FRAMES = 4
         const val EXPAND_FRAMES = 22
         const val FLING_SETTLE_MILLIS = 3000L
         const val REDUCED_MOTION_FRAMES = 8

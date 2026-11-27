@@ -105,7 +105,6 @@ fun SearchScreen(
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
     val recentSearches by searchViewModel.recentSearches.collectAsStateWithLifecycle()
     val toastState = rememberToastState()
-    ReportScrollEdge(state.lazyListState)
 
     LaunchedEffect(Unit) {
         actionsViewModel.toasts.collect { toast ->
@@ -327,6 +326,8 @@ private fun SearchContent(
                         is DataState.Stale -> resultsState.data
                         is DataState.Data -> resultsState.data
                     }
+                    // The list that shows: the results, not the recent searches nor a message.
+                    if (results.nonEmptyLists.isNotEmpty()) ReportScrollEdge(lazyListState)
                     when (results.nonEmptyLists.size) {
                         0 -> Box(
                             modifier = Modifier.fillMaxSize(),

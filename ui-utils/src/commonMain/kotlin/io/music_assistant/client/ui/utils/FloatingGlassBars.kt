@@ -98,6 +98,9 @@ class FloatingBarsState(private val thresholdPx: Float, private val expandThresh
     var collapsed by mutableStateOf(false)
         private set
 
+    /** The key of the entry that is on top. Motion of any other entry is not for the bars. */
+    var activeEntryKey: Any? = null
+
     private val animatable = Animatable(0f)
 
     /** 0 while the row is expanded and 1 while it is collapsed. The one value that all the bars follow. */
@@ -202,8 +205,29 @@ fun rememberFloatingBarsState(): FloatingBarsState {
  * expanded player covers the bars and must not move them. A no-op where the bars do not float.
  */
 @Composable
-fun Modifier.trackFloatingBars(): Modifier =
-    LocalFloatingBarsState.current?.let { nestedScroll(it.nestedScrollConnection) } ?: this
+fun Modifier.trackFloatingBars(): Modifier {
+    val state = LocalFloatingBarsState.current ?: return this
+    val entryKey = LocalScrollEntryKey.current
+    return nestedScroll(remember(state, entryKey) { state.connectionFor(entryKey) })
+}
+
+// Checked when the callback comes, not when the modifier is attached: a screen that leaves can still call, through
+// a parent that it has cached, while it is detached.
+private fun FloatingBarsState.connectionFor(entryKey: Any?): NestedScrollConnection = object : NestedScrollConnection {
+    private fun owned() = entryKey == activeEntryKey
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (owned()) nestedScrollConnection.onPreScroll(available, source) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (owned()) nestedScrollConnection.onPostScroll(consumed, available, source) else Offset.Zero
+
+    override suspend fun onPreFling(available: Velocity): Velocity =
+        if (owned()) nestedScrollConnection.onPreFling(available) else Velocity.Zero
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (owned()) nestedScrollConnection.onPostFling(consumed, available) else Velocity.Zero
+}
 
 /** Expands the floating bars whenever [key] changes, for example the active screen: a new screen starts at its top. */
 @Composable
