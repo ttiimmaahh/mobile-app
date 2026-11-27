@@ -13,15 +13,33 @@ private final class FakeBackend: AppIntentBackend, @unchecked Sendable {
 
     var calls: [Call] = []
     var failure: IntentFailure?
-    var speakerList: [SpeakerEntity]? = []
-    var searchResult: [MediaItemEntity]? = []
+    var speakerList: [SpeakerEntity] = []
+    var searchResult: [MediaItemEntity] = []
+    var lookupFailure: IntentFailure?
     var searched: [String] = []
     var resolved: [[String]] = []
 
-    func speakers() async -> [SpeakerEntity]? { speakerList }
-    func suggestedMedia() async -> [MediaItemEntity]? { searchResult }
-    func searchMedia(_ query: String) async -> [MediaItemEntity]? { searched.append(query); return searchResult }
-    func media(for ids: [String]) async -> [MediaItemEntity]? { resolved.append(ids); return searchResult }
+    func speakers() async throws -> [SpeakerEntity] {
+        if let lookupFailure { throw lookupFailure }
+        return speakerList
+    }
+
+    func suggestedMedia() async throws -> [MediaItemEntity] {
+        if let lookupFailure { throw lookupFailure }
+        return searchResult
+    }
+
+    func searchMedia(_ query: String) async throws -> [MediaItemEntity] {
+        searched.append(query)
+        if let lookupFailure { throw lookupFailure }
+        return searchResult
+    }
+
+    func media(for ids: [String]) async throws -> [MediaItemEntity] {
+        resolved.append(ids)
+        if let lookupFailure { throw lookupFailure }
+        return searchResult
+    }
 
     func playback(_ command: TransportButton, speaker: String?) async throws {
         calls.append(.playback(command, speaker))
@@ -98,10 +116,20 @@ final class AppIntentsTests: XCTestCase {
         XCTAssertEqual(matched, [kitchen])
     }
 
-    func testAnUnavailableBackendOffersNoSpeakers() async throws {
-        backend.speakerList = nil
-        let suggested = try await SpeakerQuery().suggestedEntities()
-        XCTAssertTrue(suggested.isEmpty)
+    func testASignedOutUserGetsTheSignInErrorFromEveryPicker() async {
+        backend.lookupFailure = .notSignedIn
+        do {
+            _ = try await SpeakerQuery().suggestedEntities()
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertEqual(error as? IntentFailure, .notSignedIn)
+        }
+        do {
+            _ = try await MediaItemQuery().entities(matching: "jazz")
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertEqual(error as? IntentFailure, .notSignedIn)
+        }
     }
 
     func testMediaEntityIdIsTheUriAndTheSubtitleHasTypeThenArtist() {

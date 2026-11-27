@@ -93,7 +93,7 @@ struct PlayMediaIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play music"
     static let description = IntentDescription("Plays a playlist, album, artist, track, radio station, podcast or audiobook.")
 
-    @Parameter(title: "Music")
+    @Parameter(title: "Music", requestValueDialog: "What do you want to play?")
     var item: MediaItemEntity
 
     @Parameter(title: "Speaker")

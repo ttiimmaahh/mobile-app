@@ -7,8 +7,11 @@ import io.music_assistant.client.data.model.server.StubServiceClient
 import io.music_assistant.client.data.model.server.events.Event
 import io.music_assistant.client.data.repository.ServiceClientMediaItemRepository
 import io.music_assistant.client.utils.myJson
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -17,7 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class RecentlyPlayedForIntentsTest {
-    private class FakeClient(private val answer: () -> Result<Answer>) : StubServiceClient() {
+    private class FakeClient(private val answer: suspend () -> Result<Answer>) : StubServiceClient() {
         val requests = mutableListOf<Request>()
         override val events: Flow<Event<out Any>> = emptyFlow()
 
@@ -36,7 +39,11 @@ class RecentlyPlayedForIntentsTest {
         ),
     )
 
-    private fun repository(client: FakeClient) = ServiceClientMediaItemRepository(client, MediaItemFactory(client))
+    private fun TestScope.repository(client: FakeClient) = ServiceClientMediaItemRepository(
+        client,
+        MediaItemFactory(client),
+        StandardTestDispatcher(testScheduler),
+    )
 
     @Test
     fun theRequestAsksForTenItemsWithTheWebCommand() {
@@ -69,5 +76,17 @@ class RecentlyPlayedForIntentsTest {
         assertEquals(emptyList(), repository(missing).fetchRecentlyPlayedForIntents())
         val undecodable = FakeClient { result("""{"nope":true}""") }
         assertEquals(emptyList(), repository(undecodable).fetchRecentlyPlayedForIntents())
+    }
+
+    @Test
+    fun aSlowHistoryEndsAtItsOwnDeadlineAndGivesNoRecentItems() = runTest {
+        val slow = FakeClient {
+            delay(60_000)
+            result("[]")
+        }
+        val items = repository(slow).fetchRecentlyPlayedForIntents()
+        assertEquals(emptyList(), items)
+        // Virtual time: the deadline, not the whole 60 s, was spent. The playlists have their own budget.
+        assertEquals(APP_INTENT_RECENT_TIMEOUT_MS, testScheduler.currentTime)
     }
 }

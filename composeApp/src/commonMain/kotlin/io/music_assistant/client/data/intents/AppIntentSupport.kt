@@ -1,6 +1,8 @@
 package io.music_assistant.client.data.intents
 
 import io.music_assistant.client.api.Request
+import io.music_assistant.client.data.MainDataSource
+import io.music_assistant.client.data.liveactivity.isSignedOut
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.PlayerType
@@ -11,6 +13,14 @@ import io.music_assistant.client.data.model.server.PlayMediaSupport
 import io.music_assistant.client.data.play.PlayRequest
 import io.music_assistant.client.data.repository.MediaItemRepository
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
+import io.music_assistant.client.utils.AuthProcessState
+import io.music_assistant.client.utils.DataConnectionState
+import io.music_assistant.client.utils.SavedToken
+import io.music_assistant.client.utils.SessionState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * What the iOS App Intents (Shortcuts, Spotlight, Action button, Siri phrases) need from the
@@ -71,10 +81,17 @@ sealed interface AppIntentTarget {
 
 /**
  * The player that an intent acts on. A null [playerId] means the player that is selected in the
- * app, like the widgets. The player must be reachable.
+ * app, like the widgets: the choice of the user ([userChoice], read from the source of truth) if
+ * that player is listed, else the first listed player, as the app resolves it. The player must be
+ * reachable.
  */
-fun List<PlayerData>.resolveAppIntentTarget(playerId: String?, selectedId: String?): AppIntentTarget {
-    val id = playerId ?: selectedId ?: return AppIntentTarget.Missing(AppIntentOutcome.NO_SPEAKER)
+fun List<PlayerData>.resolveAppIntentTarget(playerId: String?, userChoice: String?): AppIntentTarget {
+    val id = playerId
+        ?: MainDataSource.resolveSelectedPlayerId(
+            visiblePlayerIds = filter { it.player.isSelectable }.map { it.playerId },
+            userChoice = userChoice,
+        )
+        ?: return AppIntentTarget.Missing(AppIntentOutcome.NO_SPEAKER)
     val data = firstOrNull { it.playerId == id }
     return if (data == null || !data.player.isAvailable) {
         AppIntentTarget.Missing(AppIntentOutcome.SPEAKER_UNAVAILABLE)
@@ -82,6 +99,19 @@ fun List<PlayerData>.resolveAppIntentTarget(playerId: String?, selectedId: Strin
         AppIntentTarget.Found(data)
     }
 }
+
+/**
+ * The queue or player id of a Play music request. When the user named the speaker, or the default
+ * speaker is a member of a sync group or a group player, the request goes to the speaker's own
+ * player id and the server applies its group rules (`play_media_overrides_group`). The queue of
+ * such a member is the leader's, so sending that would replace the whole group. A speaker that is
+ * not named and leads or stands alone plays on its queue, like the app and the play deep link.
+ */
+fun appIntentPlayTarget(target: PlayerData, speakerNamed: Boolean): String =
+    if (speakerNamed || target.isGroupMember) target.playerId else target.queueOrPlayerId
+
+private val PlayerData.isGroupMember: Boolean
+    get() = parentBind != null || player.syncedTo != null || player.activeGroup != null
 
 // MARK: - Volume
 
@@ -162,9 +192,13 @@ data class AppIntentMedia(
     val kind: AppIntentMediaKind,
 )
 
-/** The item as a Shortcut entity, or null if it has no uri or does not play (a folder, an external album). */
-fun AppMediaItem.toAppIntentMedia(): AppIntentMedia? {
-    val itemUri = mediaUri?.takeIf { it.isNotBlank() && isPlayable } ?: return null
+/**
+ * The item as a Shortcut entity, or null if it has no uri or does not play (a folder, an external
+ * album). [uriOverride] is the uri that a saved Shortcut holds: the server may answer the library
+ * uri for a provider uri, and the entity must keep the id that was asked for.
+ */
+fun AppMediaItem.toAppIntentMedia(uriOverride: String? = null): AppIntentMedia? {
+    val itemUri = (uriOverride ?: mediaUri)?.takeIf { it.isNotBlank() && isPlayable } ?: return null
     return AppIntentMedia(
         uri = itemUri,
         name = displayName,
@@ -187,6 +221,27 @@ fun AppMediaItem.toAppIntentMedia(): AppIntentMedia? {
 /** How many suggestions the Shortcuts picker gets from each source. */
 const val APP_INTENT_SUGGESTIONS_PER_SOURCE = 10
 
+/** How many lookups of saved entities run at once. */
+private const val RESOLVE_PARALLELISM = 3
+
+/**
+ * The entities for the saved ids [uris]: each keeps the id that was asked for, and the item that
+ * [lookup] finds only gives its display. Repeated ids are looked up once, at most
+ * [RESOLVE_PARALLELISM] lookups run together, and the order of [uris] stays. An id that finds no
+ * playable item is left out.
+ */
+suspend fun resolveAppIntentMedia(
+    uris: List<String>,
+    lookup: suspend (String) -> AppMediaItem?,
+): List<AppIntentMedia> = coroutineScope {
+    uris.distinct().chunked(RESOLVE_PARALLELISM).flatMap { chunk ->
+        chunk.map { uri -> async { lookup(uri)?.toAppIntentMedia(uriOverride = uri) } }.awaitAll()
+    }.filterNotNull()
+}
+
+/** How long the recently played history may take before the suggestions go on without it. */
+const val APP_INTENT_RECENT_TIMEOUT_MS = 4_000L
+
 /** The kinds that an App Intent plays from the suggestions. A genre and an episode are left out. */
 private val SUGGESTED_KINDS = setOf(
     AppIntentMediaKind.PLAYLIST,
@@ -199,11 +254,13 @@ private val SUGGESTED_KINDS = setOf(
 )
 
 /**
- * The recently played items for the suggestions. An error or a server without the command gives an
- * empty list, so the suggestions are the playlists only and nothing is surfaced.
+ * The recently played items for the suggestions. An error, a server without the command, or an answer
+ * later than [APP_INTENT_RECENT_TIMEOUT_MS] gives an empty list, so the suggestions are the playlists only and nothing is surfaced.
  */
 suspend fun MediaItemRepository.fetchRecentlyPlayedForIntents(): List<AppMediaItem> =
-    fetchMediaItems(Request.Library.recentlyPlayed(APP_INTENT_SUGGESTIONS_PER_SOURCE)).getOrNull().orEmpty()
+    withTimeoutOrNull(APP_INTENT_RECENT_TIMEOUT_MS) {
+        fetchMediaItems(Request.Library.recentlyPlayed(APP_INTENT_SUGGESTIONS_PER_SOURCE)).getOrNull()
+    }.orEmpty()
 
 /**
  * The suggested items of the media picker: the library playlists, then the recently played items,
@@ -215,4 +272,23 @@ fun appIntentSuggestions(playlists: List<AppMediaItem>, recent: List<AppMediaIte
         .filter { it.kind in SUGGESTED_KINDS }
         .take(APP_INTENT_SUGGESTIONS_PER_SOURCE)
     return (playlists.rows() + recent.rows()).distinctBy { it.uri }
+}
+
+// MARK: - Signed out
+
+/**
+ * The user has to sign in before an intent can do anything: signed out of the app, no server, or
+ * a session that waits for a login that the user ended (`AwaitingAuth(LoggedOut)`) or whose
+ * credentials the server refused (`Failed` with a cleared token). An intent then answers "not
+ * signed in" at once and does not wait for a session that will not come. A failure that keeps the
+ * saved token is not here: the app retries it.
+ */
+fun SessionState.needsSignIn(): Boolean {
+    if (isSignedOut()) return true
+    val auth = (this as? SessionState.Connected)?.dataConnectionState as? DataConnectionState.AwaitingAuth
+    return when (val process = auth?.authProcessState) {
+        is AuthProcessState.LoggedOut -> true
+        is AuthProcessState.Failed -> process.savedToken == SavedToken.CLEAR
+        else -> false
+    }
 }

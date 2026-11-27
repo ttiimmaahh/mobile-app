@@ -50,17 +50,16 @@ struct SpeakerEntity: AppEntity, Equatable {
 
 struct SpeakerQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SpeakerEntity] {
-        let all = await (try? AppIntentBackendRegistry.current())?.speakers() ?? []
-        return all.filter { identifiers.contains($0.id) }
+        try await suggestedEntities().filter { identifiers.contains($0.id) }
     }
 
     func entities(matching string: String) async throws -> [SpeakerEntity] {
-        let all = await (try? AppIntentBackendRegistry.current())?.speakers() ?? []
-        return Self.filter(all, matching: string)
+        Self.filter(try await suggestedEntities(), matching: string)
     }
 
     func suggestedEntities() async throws -> [SpeakerEntity] {
-        await (try? AppIntentBackendRegistry.current())?.speakers() ?? []
+        guard let backend = await AppIntentBackendRegistry.optional() else { return [] }
+        return try await backend.speakers()
     }
 
     /// The speakers whose name contains the spoken or typed text, ignoring case and accents.

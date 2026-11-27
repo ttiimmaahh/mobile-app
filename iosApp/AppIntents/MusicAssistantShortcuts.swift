@@ -49,6 +49,8 @@ struct MusicAssistantShortcuts: AppShortcutsProvider {
             intent: PlayMediaIntent(),
             phrases: [
                 "Play \(\.$item) in \(.applicationName)",
+                // No parameter: works for any music, because Siri then asks for it.
+                "Play music in \(.applicationName)",
             ],
             shortTitle: "Play music",
             systemImageName: "music.note.list"

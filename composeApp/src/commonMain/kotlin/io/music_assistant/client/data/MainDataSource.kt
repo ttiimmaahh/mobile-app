@@ -86,6 +86,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -193,6 +194,7 @@ class MainDataSource(
         val localData: PlayerData?,
         val favoriteOverrides: Map<String, Boolean?>,
         val busyQueueIds: Set<String>,
+        val playersFetched: Boolean,
     )
 
     /** Local (Sendspin) player lifecycle, state and commands live in the controller. */
@@ -295,6 +297,24 @@ class MainDataSource(
 
     private val _playersData = MutableStateFlow<DataState<List<PlayerData>>>(DataState.Loading())
     val playersData = _playersData.asStateFlow()
+
+    /** Where the published list stands against the server: see [PlayersFreshness]. */
+    private val playersFreshness = PlayersFreshness()
+
+    /**
+     * The player list once the session takes commands and the list was built from answers of the
+     * current session. After a reconnect `playersData` shows the cached players as `Data` until the
+     * refresh answers, and this waits for that refresh. It returns at once if the list is fresh.
+     */
+    suspend fun awaitFreshPlayers(): List<PlayerData> =
+        awaitFreshPlayerList(apiClient.isReadyForCommands, playersFreshness.fresh, _playersData)
+
+    /**
+     * The player that is selected now: the user's choice if that player is listed, else the first
+     * listed one. Unlike [selectedPlayerId] this reads the source of truth, so it is right after
+     * [selectPlayer] and on a cold start, before the derived flow has caught up.
+     */
+    fun userSelectedPlayerId(): String? = _userSelectedPlayerId.value
 
     // Overlay the optimistic favorite override onto the local player, exactly as
     // [buildPlayerDataList] does for `_playersData`. Without this, the Android-Auto
@@ -565,9 +585,9 @@ class MainDataSource(
                 settings.playersSorting,
                 _queueInfos,
                 localPlayerController.localPlayerData,
-                combine(_favoriteOverrides, playDispatcher.busyQueueIds, ::Pair),
-            ) { players, sortedIds, queues, localData, (favOverrides, busyQueueIds) ->
-                PlayerBuildInputs(players, sortedIds, queues, localData, favOverrides, busyQueueIds)
+                combine(_favoriteOverrides, playDispatcher.busyQueueIds, playersFreshness.fetched, ::Triple),
+            ) { players, sortedIds, queues, localData, (favOverrides, busyQueueIds, fetched) ->
+                PlayerBuildInputs(players, sortedIds, queues, localData, favOverrides, busyQueueIds, fetched)
             }
                 .debounce(Timings.EVENT_DEBOUNCE) // Small debounce to batch rapid updates, but don't delay initial load
                 .collect { input ->
@@ -599,6 +619,7 @@ class MainDataSource(
                             is DataState.Stale -> build(players.data)
                         }
                     }
+                    playersFreshness.published(input.playersFetched, input.players is DataState.Data)
                 }
         }
         launch {
@@ -607,6 +628,8 @@ class MainDataSource(
             // the auth step or the token counts.
             apiClient.sessionState.distinctUntilChangedBy(::sessionKey).collect { sessionState ->
                 log.i { "SessionState changed: ${sessionState::class.simpleName}" }
+                // Whatever is published now is cached until the fetch of this session answers.
+                playersFreshness.invalidate()
 
                 when (sessionState) {
                     is SessionState.Connected -> {
@@ -1738,7 +1761,8 @@ class MainDataSource(
 
     private fun updatePlayersAndQueues() {
         log.i { "Updating players and queues" }
-        launch {
+        val fetchEpoch = playersFreshness.currentEpoch
+        val playersAnswered = async {
             apiClient.sendRequest(Request.Player.all())
                 .resultAs<List<ServerPlayer>>()?.let { playerFactory.createList(it) }
                 ?.let { list ->
@@ -1758,9 +1782,10 @@ class MainDataSource(
                         hasLocalPlayer = localServerPlayer != null,
                     )
                     localServerPlayer?.let { forwardLocalPlayer(it) }
-                }
+                    true
+                } ?: false
         }
-        launch {
+        val queuesAnswered = async {
             apiClient.sendRequest(Request.Queue.all())
                 .resultAs<List<ServerQueue>>()?.let { queueFactory.createList(it) }?.let { list ->
                     var mergedSnapshot = list
@@ -1784,7 +1809,12 @@ class MainDataSource(
                     // Forward local player's queue to repository
                     mergedSnapshot.find { isLocalQueue(it.id) }
                         ?.let { localPlayerController.onServerQueueUpdate(it) }
-                }
+                    true
+                } ?: false
+        }
+        launch {
+            // The list counts as fresh when both answers are in: see [PlayersFreshness].
+            if (playersAnswered.await() && queuesAnswered.await()) playersFreshness.markFetched(fetchEpoch)
         }
         launch {
             // Gate on queueInfo being merged into _playersData, not just on Data:

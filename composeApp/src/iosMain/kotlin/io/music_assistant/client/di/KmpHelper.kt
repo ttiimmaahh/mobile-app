@@ -27,10 +27,13 @@ import io.music_assistant.client.data.intents.AppIntentPlayChoice
 import io.music_assistant.client.data.intents.AppIntentSpeaker
 import io.music_assistant.client.data.intents.AppIntentTarget
 import io.music_assistant.client.data.intents.appIntentPlayRequest
+import io.music_assistant.client.data.intents.appIntentPlayTarget
 import io.music_assistant.client.data.intents.appIntentSuggestions
 import io.music_assistant.client.data.intents.appIntentVolumeSet
 import io.music_assistant.client.data.intents.appIntentVolumeStep
 import io.music_assistant.client.data.intents.fetchRecentlyPlayedForIntents
+import io.music_assistant.client.data.intents.needsSignIn
+import io.music_assistant.client.data.intents.resolveAppIntentMedia
 import io.music_assistant.client.data.intents.resolveAppIntentTarget
 import io.music_assistant.client.data.intents.toAppIntentMedia
 import io.music_assistant.client.data.intents.toAppIntentSpeakers
@@ -38,7 +41,6 @@ import io.music_assistant.client.data.liveactivity.LiveActivityCommand
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
 import io.music_assistant.client.data.liveactivity.WidgetCommand
-import io.music_assistant.client.data.liveactivity.isSignedOut
 import io.music_assistant.client.data.liveactivity.widgetPlayerAction
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
@@ -77,7 +79,6 @@ import io.music_assistant.client.settings.carBulkActions
 import io.music_assistant.client.settings.carTapAction
 import io.music_assistant.client.settings.planCarItemDispatch
 import io.music_assistant.client.settings.toCarDispatch
-import io.music_assistant.client.ui.compose.common.DataState
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
 import io.music_assistant.client.ui.compose.home.buildDisplayRows
 import io.music_assistant.client.ui.compose.home.upNext
@@ -98,7 +99,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -121,6 +121,19 @@ fun interface Cancellable { fun cancel() }
 
 /** CarPlay round-trip budget before a fetch surfaces a disconnected affordance. */
 private const val FETCH_TIMEOUT_MS = 5_000L
+
+/** The media types of the CarPlay and Siri search. */
+private val SEARCH_TYPES = listOf(
+    MediaType.ARTIST,
+    MediaType.ALBUM,
+    MediaType.TRACK,
+    MediaType.PLAYLIST,
+    MediaType.AUDIOBOOK,
+    MediaType.RADIO,
+)
+
+/** The picker of the App Intents also finds podcasts, which it plays like the other containers. */
+private val INTENT_SEARCH_TYPES = SEARCH_TYPES + MediaType.PODCAST
 
 /** One budget for an App Intent: the session, the player list and the request. */
 private const val APP_INTENT_TIMEOUT_MS = 15_000L
@@ -450,13 +463,14 @@ object KmpHelper : KoinComponent {
     }
 
     /**
-     * Wakes the command session and waits for it and for the player list. `Data`, not `Stale`:
-     * after a reconnect the list is the server's again. The caller bounds the wait.
+     * Wakes the command session and waits for it and for a fresh player list: one that was built
+     * from answers of the current session, not the cached `Data` that a reconnect republishes
+     * (`MainDataSource.awaitFreshPlayers`). No wait if the list is already fresh. The caller bounds
+     * the wait.
      */
     private suspend fun awaitPlayers(): List<PlayerData> {
         serviceClient.requestCommandRecovery()
-        serviceClient.isReadyForCommands.first { it }
-        return mainDataSource.playersData.mapNotNull { (it as? DataState.Data)?.data }.first()
+        return mainDataSource.awaitFreshPlayers()
     }
 
     // MARK: - App Intents (Shortcuts, Spotlight, Action button, Siri phrases)
@@ -471,12 +485,12 @@ object KmpHelper : KoinComponent {
         block: suspend (List<PlayerData>) -> AppIntentOutcome,
     ) {
         mainScope.launch {
-            val outcome = if (serviceClient.sessionState.value.isSignedOut()) {
+            val outcome = if (serviceClient.sessionState.value.needsSignIn()) {
                 AppIntentOutcome.NOT_SIGNED_IN
             } else {
                 try {
                     withTimeoutOrNull(APP_INTENT_TIMEOUT_MS) { block(awaitPlayers()) }
-                        ?: if (serviceClient.sessionState.value.isSignedOut()) {
+                        ?: if (serviceClient.sessionState.value.needsSignIn()) {
                             AppIntentOutcome.NOT_SIGNED_IN
                         } else {
                             AppIntentOutcome.TIMEOUT
@@ -497,33 +511,33 @@ object KmpHelper : KoinComponent {
         playerId: String?,
         use: suspend (PlayerData) -> AppIntentOutcome,
     ): AppIntentOutcome =
-        when (val target = resolveAppIntentTarget(playerId, mainDataSource.selectedPlayerId.value)) {
+        when (val target = resolveAppIntentTarget(playerId, mainDataSource.userSelectedPlayerId())) {
             is AppIntentTarget.Found -> use(target.data)
             is AppIntentTarget.Missing -> target.outcome
         }
 
-    /** The id of the player that is selected in the app, the default speaker of an intent. */
-    fun selectedSpeakerId(): String? = mainDataSource.selectedPlayerId.value
-
     /**
-     * The speakers that a Shortcut can name, for the suggestions and the lookups. Null if the
-     * list did not come in time or the user is signed out.
+     * The speakers that a Shortcut can name, for the suggestions and the lookups. The list is null if
+     * it did not come in time, with [AppIntentOutcome.TIMEOUT], or if the user has to sign in, with
+     * [AppIntentOutcome.NOT_SIGNED_IN], so the picker can say so instead of showing nothing.
      */
-    fun appIntentSpeakers(completion: (List<AppIntentSpeaker>?) -> Unit) {
+    fun appIntentSpeakers(completion: (List<AppIntentSpeaker>?, AppIntentOutcome) -> Unit) {
         mainScope.launch {
-            val speakers = if (serviceClient.sessionState.value.isSignedOut()) {
-                null
+            val (speakers, outcome) = if (serviceClient.sessionState.value.needsSignIn()) {
+                null to AppIntentOutcome.NOT_SIGNED_IN
             } else {
                 try {
                     withTimeoutOrNull(APP_INTENT_LOOKUP_TIMEOUT_MS) { awaitPlayers().toAppIntentSpeakers() }
+                        ?.let { it to AppIntentOutcome.DONE }
+                        ?: (null to AppIntentOutcome.TIMEOUT)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log.w(e) { "App Intent speakers failed" }
-                    null
+                    null to AppIntentOutcome.FAILED
                 }
             }
-            completion(speakers)
+            completion(speakers, outcome)
         }
     }
 
@@ -574,7 +588,8 @@ object KmpHelper : KoinComponent {
     ) = runAppIntent(completion) { players ->
         players.intentTarget(playerId) { target ->
             val request = appIntentPlayRequest(
-                queueOrPlayerId = target.queueOrPlayerId,
+                // The named speaker's own player id: the server applies its group rules. See appIntentPlayTarget.
+                queueOrPlayerId = appIntentPlayTarget(target, speakerNamed = playerId != null),
                 uri = uri,
                 choice = choice,
                 support = mainDataSource.playMediaSupport.value,
@@ -621,7 +636,7 @@ object KmpHelper : KoinComponent {
         }
 
     /** Suggestions for the media picker: library playlists, then recently played. Null on a timeout. */
-    fun appIntentSuggestedMedia(completion: (List<AppIntentMedia>?) -> Unit) =
+    fun appIntentSuggestedMedia(completion: (List<AppIntentMedia>?, AppIntentOutcome) -> Unit) =
         fetchIntentMedia(completion) {
             coroutineScope {
                 val recent = async { mediaItemRepository.fetchRecentlyPlayedForIntents() }
@@ -635,43 +650,44 @@ object KmpHelper : KoinComponent {
         }
 
     /** The playable items that match [query] on the server, like the search of CarPlay and Siri. */
-    fun appIntentSearchMedia(query: String, completion: (List<AppIntentMedia>?) -> Unit) =
+    fun appIntentSearchMedia(query: String, completion: (List<AppIntentMedia>?, AppIntentOutcome) -> Unit) =
         fetchIntentMedia(completion) {
-            searchLibraryItems(query).mapNotNull { it.toAppIntentMedia() }.distinctBy { it.uri }
+            searchLibraryItems(query, INTENT_SEARCH_TYPES).mapNotNull { it.toAppIntentMedia() }.distinctBy { it.uri }
         }
 
-    /** The items for [uris], to turn the ids of a saved Shortcut back into entities. Items that are gone are left out. */
-    fun appIntentResolveMedia(uris: List<String>, completion: (List<AppIntentMedia>?) -> Unit) =
+    /**
+     * The items for [uris], to turn the ids of a saved Shortcut back into entities. Each entity keeps the id
+     * that was asked for, and the found item only gives its display. Items that are gone are left out.
+     */
+    fun appIntentResolveMedia(uris: List<String>, completion: (List<AppIntentMedia>?, AppIntentOutcome) -> Unit) =
         fetchIntentMedia(completion) {
-            coroutineScope {
-                uris.map { uri ->
-                    async { mediaItemRepository.fetchMediaItem(Request.Library.itemByUri(uri)).getOrNull() }
-                }.awaitAll().mapNotNull { it?.toAppIntentMedia() }
+            resolveAppIntentMedia(uris) { uri ->
+                mediaItemRepository.fetchMediaItem(Request.Library.itemByUri(uri)).getOrNull()
             }
         }
 
     private fun fetchIntentMedia(
-        completion: (List<AppIntentMedia>?) -> Unit,
+        completion: (List<AppIntentMedia>?, AppIntentOutcome) -> Unit,
         fetch: suspend () -> List<AppIntentMedia>,
     ) {
         mainScope.launch {
-            val items = if (serviceClient.sessionState.value.isSignedOut()) {
-                null
+            val (items, outcome) = if (serviceClient.sessionState.value.needsSignIn()) {
+                null to AppIntentOutcome.NOT_SIGNED_IN
             } else {
                 try {
                     withTimeoutOrNull(APP_INTENT_LOOKUP_TIMEOUT_MS) {
                         serviceClient.requestCommandRecovery()
                         serviceClient.isReadyForCommands.first { it }
                         withContext(Dispatchers.Default) { fetch() }
-                    }
+                    }?.let { it to AppIntentOutcome.DONE } ?: (null to AppIntentOutcome.TIMEOUT)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log.w(e) { "App Intent media lookup failed" }
-                    null
+                    null to AppIntentOutcome.FAILED
                 }
             }
-            completion(items)
+            completion(items, outcome)
         }
     }
 
@@ -843,18 +859,14 @@ object KmpHelper : KoinComponent {
         launchFetch("search:$query", completion) { searchLibraryItems(query) }
     }
 
-    private suspend fun searchLibraryItems(query: String): List<AppMediaItem> {
+    private suspend fun searchLibraryItems(
+        query: String,
+        mediaTypes: List<MediaType> = SEARCH_TYPES,
+    ): List<AppMediaItem> {
         val result = mediaItemRepository.search(
             Request.Library.search(
                 query = query,
-                mediaTypes = listOf(
-                    MediaType.ARTIST,
-                    MediaType.ALBUM,
-                    MediaType.TRACK,
-                    MediaType.PLAYLIST,
-                    MediaType.AUDIOBOOK,
-                    MediaType.RADIO,
-                ),
+                mediaTypes = mediaTypes,
                 limit = 10,
                 libraryOnly = false,
             ),
