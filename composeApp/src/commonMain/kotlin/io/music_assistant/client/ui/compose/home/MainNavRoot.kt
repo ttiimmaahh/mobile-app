@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +48,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.defaultPopTransitionSpec
 import androidx.navigation3.ui.defaultTransitionSpec
 import androidx.savedstate.serialization.SavedStateConfiguration
@@ -110,7 +112,12 @@ import io.music_assistant.client.ui.compose.library.LibraryListViewModel
 import io.music_assistant.client.ui.compose.library.icon
 import io.music_assistant.client.ui.compose.library.stringResource
 import io.music_assistant.client.ui.compose.nav.ConditionalBackNavDisplay
+import io.music_assistant.client.ui.compose.nav.LocalSplitPage
+import io.music_assistant.client.ui.compose.nav.PageSplitSceneStrategy
+import io.music_assistant.client.ui.compose.nav.PaneRole
 import io.music_assistant.client.ui.compose.nav.ScrollObservedEntry
+import io.music_assistant.client.ui.compose.nav.forSplitPage
+import io.music_assistant.client.ui.compose.nav.paneRole
 import io.music_assistant.client.ui.compose.party.PartyInviteSheet
 import io.music_assistant.client.ui.compose.party.PartyViewModel
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
@@ -568,6 +575,8 @@ fun MainNavigationRoot(
                     val tabRootKeys = backStacks.map { entryProvider(it.first()).contentKey }
                     ResetScrollEdgeOn(multiBackStack.currentEntryKey)
                     ActiveScrollEntry(multiBackStack.currentKey?.let { entryProvider(it).contentKey })
+                    // A book-style window shows a library list on one page and the opened item on the other.
+                    val pageSplit = LocalDeviceChrome.current.pageSplit?.takeIf { WindowClass.isWide() }
                     val glassShows = underVerticalBar ||
                         (underFloatingBars && !playerExpanded && !floatingBarsHiddenByKeyboard())
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -588,6 +597,10 @@ fun MainNavigationRoot(
                                     ),
                                 ),
                                 entries = multiBackStack.toEntries(entryProvider),
+                            ),
+                            sceneStrategies = listOf(
+                                PageSplitSceneStrategy(pageSplit),
+                                SinglePaneSceneStrategy(),
                             ),
                             transitionSpec = tabAwareTransitionSpec(
                                 tabRootKeys,
@@ -721,6 +734,26 @@ private fun mainNavEntryProvider(
     // Hoisted here (outlives the per-NavEntry SearchViewModel) to carry an empty-quick-search
     // escalation from the library tab to the Search tab. Set by ItemList, consumed by SearchScreen.
     var pendingSearch by remember { mutableStateOf<GlobalSearchRequest?>(null) }
+
+    // Opens an item from a list. On the split pages the item replaces the one that is open, and the open item is not
+    // opened a second time.
+    fun openItemFromList(listKey: NavKey, split: Boolean, details: MainNav.ItemDetails) {
+        if (split) {
+            val open = multiBackStack.currentKey as? MainNav.ItemDetails
+            val isOpen = open?.let {
+                it.itemId == details.itemId && it.mediaType == details.mediaType && it.providerId == details.providerId
+            } == true
+            if (isOpen) return
+            multiBackStack.popAbove(listKey)
+        }
+        multiBackStack.add(details)
+    }
+
+    // On the split pages a list leaves with the items that are open beside it.
+    fun listBack(listKey: NavKey, split: Boolean) {
+        if (split) multiBackStack.popAbove(listKey)
+        multiBackStack.removeLastOrNull()
+    }
     return entryProvider {
         entry<MainNav.Landing> {
             val screenState = rememberPublishedScreenState(homeScreenState) {
@@ -768,7 +801,9 @@ private fun mainNavEntryProvider(
             )
         }
 
-        entry<MainNav.LibraryList> {
+        entry<MainNav.LibraryList>(metadata = paneRole(PaneRole.LIST)) {
+            val split = LocalSplitPage.current != null
+            val padding = contentPadding.forSplitPage(LocalSplitPage.current, LocalLayoutDirection.current)
             val libraryListViewModel = koinViewModel<LibraryListViewModel> {
                 parametersOf(it.mediaType)
             }
@@ -776,9 +811,9 @@ private fun mainNavEntryProvider(
             LibraryListScreen(
                 libraryListViewModel = libraryListViewModel,
                 viewModeViewModel = viewModeViewModel,
-                contentPadding = contentPadding,
+                contentPadding = padding,
                 actionsViewModel = actionsViewModel,
-                onBack = { multiBackStack.removeLastOrNull() },
+                onBack = { listBack(it, split) },
                 onGlobalSearch = { query ->
                     pendingSearch = GlobalSearchRequest(query, it.mediaType)
                     multiBackStack.currentBackStack = 1
@@ -795,15 +830,15 @@ private fun mainNavEntryProvider(
                         is Genre,
                         is Track,
                         is PodcastEpisode,
-                            -> {
-                            multiBackStack.add(
-                                MainNav.ItemDetails(
-                                    itemId = item.itemId,
-                                    mediaType = item.mediaType,
-                                    providerId = item.provider,
-                                ),
-                            )
-                        }
+                            -> openItemFromList(
+                            it,
+                            split,
+                            MainNav.ItemDetails(
+                                itemId = item.itemId,
+                                mediaType = item.mediaType,
+                                providerId = item.provider,
+                            ),
+                        )
 
                         else -> Unit
                     }
@@ -811,7 +846,9 @@ private fun mainNavEntryProvider(
             )
         }
 
-        entry<MainNav.Browse> { browse ->
+        entry<MainNav.Browse>(metadata = paneRole(PaneRole.LIST)) { browse ->
+            val split = LocalSplitPage.current != null
+            val padding = contentPadding.forSplitPage(LocalSplitPage.current, LocalLayoutDirection.current)
             val browseViewModel = koinViewModel<BrowseViewModel> {
                 parametersOf(browse.path)
             }
@@ -819,16 +856,17 @@ private fun mainNavEntryProvider(
             BrowseScreen(
                 browseViewModel = browseViewModel,
                 title = browse.title,
-                contentPadding = contentPadding,
+                contentPadding = padding,
                 actionsViewModel = actionsViewModel,
-                onBack = { multiBackStack.removeLastOrNull() },
+                onBack = { listBack(browse, split) },
                 onNavigateClick = { item ->
                     when (item) {
                         is RecommendationFolder ->
                             if (item.isParentLink) {
                                 // The server's ".." entry maps to our own back navigation.
-                                multiBackStack.removeLastOrNull()
+                                listBack(browse, split)
                             } else {
+                                if (split) multiBackStack.popAbove(browse)
                                 // BrowseFolder carries an explicit `path`; `uri` is only a fallback.
                                 multiBackStack.add(
                                     MainNav.Browse(
@@ -847,7 +885,9 @@ private fun mainNavEntryProvider(
                         is Genre,
                         is Track,
                         is PodcastEpisode,
-                            -> multiBackStack.add(
+                            -> openItemFromList(
+                            browse,
+                            split,
                             MainNav.ItemDetails(
                                 itemId = item.itemId,
                                 mediaType = item.mediaType,
@@ -861,7 +901,8 @@ private fun mainNavEntryProvider(
             )
         }
 
-        entry<MainNav.ItemList> {
+        entry<MainNav.ItemList>(metadata = paneRole(PaneRole.DETAIL)) {
+            val padding = contentPadding.forSplitPage(LocalSplitPage.current, LocalLayoutDirection.current)
             val itemListViewModel = koinViewModel<ItemListViewModel> {
                 parametersOf(it.itemList)
             }
@@ -898,12 +939,13 @@ private fun mainNavEntryProvider(
                     }
                 },
                 onBack = { multiBackStack.removeLastOrNull() },
-                contentPadding = contentPadding,
+                contentPadding = padding,
                 clickContext = it.clickContext,
             )
         }
 
-        entry<MainNav.ItemDetails> {
+        entry<MainNav.ItemDetails>(metadata = paneRole(PaneRole.DETAIL)) {
+            val padding = contentPadding.forSplitPage(LocalSplitPage.current, LocalLayoutDirection.current)
             val itemDetailsViewModel = koinViewModel<ItemDetailsViewModel> {
                 parametersOf(it.itemId, it.mediaType, it.providerId)
             }
@@ -926,11 +968,13 @@ private fun mainNavEntryProvider(
                 onNavigateToList = { title, itemList, clickContext ->
                     multiBackStack.add(MainNav.ItemList(title, itemList, clickContext))
                 },
-                contentPadding = contentPadding,
+                contentPadding = padding,
             )
         }
 
-        entry<MainNav.Search> {
+        entry<MainNav.Search>(metadata = paneRole(PaneRole.LIST)) { search ->
+            val split = LocalSplitPage.current != null
+            val padding = contentPadding.forSplitPage(LocalSplitPage.current, LocalLayoutDirection.current)
             val searchViewModel = koinViewModel<SearchViewModel>()
             val screenState = rememberPublishedScreenState(searchScreenState) {
                 SearchScreenState.create()
@@ -939,7 +983,9 @@ private fun mainNavEntryProvider(
             SearchScreen(
                 searchViewModel = searchViewModel,
                 onNavigateToItem = { itemId, mediaType, providerId ->
-                    multiBackStack.add(
+                    openItemFromList(
+                        search,
+                        split,
                         MainNav.ItemDetails(
                             itemId = itemId,
                             mediaType = mediaType,
@@ -947,7 +993,7 @@ private fun mainNavEntryProvider(
                         ),
                     )
                 },
-                contentPadding = contentPadding,
+                contentPadding = padding,
                 actionsViewModel = actionsViewModel,
                 providerViewModel = providerViewModel,
                 state = screenState,

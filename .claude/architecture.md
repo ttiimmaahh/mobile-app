@@ -681,6 +681,18 @@ actual class PlatformFeature {
   It switches to a column layout if the phone is upright while in tent mode. It has no "more" menu, because the
   player menu is private to the pager. The camera corner comes from `safeDrawing`, which the simulator fills; the
   insets of the real device's camera in landscape are not verified.
+- **Page split**: on a window with `DeviceChrome.pageSplit` (iPhone Duo, inner display, upright) that is also wide,
+  `PageSplitSceneStrategy` (`ui/compose/nav/`) shows a library list on the left page and the opened item on the right
+  page, like a book. Entries get a role from `paneRole` metadata: LIST (`LibraryList`, `Browse`, `Search`) or DETAIL
+  (`ItemDetails`, `ItemList`). An entry without a role (Discover, AI Radio) stays single-pane. `planPageSplit` is the
+  rule: the last LIST entry must have only DETAIL entries above it, and the scene holds that list and the top entry if
+  it is a detail. Before anything opens, the right page shows a placeholder. The scene key comes from the list, so
+  opening or closing an item does not slide the whole scene, and the right page fades between items instead.
+  `previousEntries` drops the top entry only, so back pops one entry. The hinge band stays empty. `LocalSplitPage`
+  tells an entry which page it is on, and `forSplitPage` removes the end padding on the left page and the start
+  padding on the right page. A list opens an item with `MultiBackStack.popAbove(listKey)` first, so the new item
+  replaces the open one, and the open item is not opened again. The back of a list pops it with the items above it.
+  Without a hinge, the same back stack shows one page as before.
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom
