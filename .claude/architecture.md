@@ -552,8 +552,10 @@ actual class PlatformFeature {
   expanded bars clear (row, gap and bottom inset, plus the player). The keyboard hides the bars and their padding.
 
   `FloatingBarsState` decides the collapse from the motion that the content really made: a `NestedScrollConnection`
-  (`trackFloatingBars`) on the active screen only: an entry decorator in `MainNavRoot` adds it to the entry whose key is
-  on top, so neither the expanded player nor a screen that leaves moves the bars. 12 dp of consumed motion down
+  (`trackFloatingBars`) on the active screen only: an entry decorator in `MainNavRoot` (`ScrollObservedEntry`) adds it to the entry whose key is
+  on top, so neither the expanded player nor a screen that leaves moves the bars. The box of the decorator passes the minimum
+  constraints on, so a short screen still fills the scene. The connection checks the entry key when a callback comes, not
+  when it is attached, so a screen that leaves cannot move the bars through a cached parent. 12 dp of consumed motion down
   collapses the row, so a list that does not scroll never collapses it. Expanding follows the intent of the finger: 8 dp
   of drag towards the top (counted in `onPreScroll`, because the returning page header takes that motion before the
   content sees it) and a fling towards the top expand it. A tap on the small capsule (`expandByUser`) also makes the
@@ -576,9 +578,10 @@ actual class PlatformFeature {
   a short fade below it (`TopScrollEdge`, `ScrollEdgeEffect.kt`), and `TopBarLayout` fades the edge under the top
   bar (a draw modifier on the column of `TopBarLayout`, so the children keep their places and their sizes). The main
   lists of Discover, Search, the library lists and the item pages report whether they are scrolled
-  (`ReportScrollEdge`, a `LazyListState` or a `LazyGridState`). The newest reporter that is still in the composition is the
-  active screen, because a screen that comes back is composed again and one that leaves is disposed. So the effect is
-  right for a scroll position that the screen restored and for a scroll that it made itself. A screen that does not
+  (`ReportScrollEdge`, a `LazyListState` or a `LazyGridState`). A reporter belongs to the entry that the decorator gives it (`LocalScrollEntryKey`), and the
+  navigation root names the entry on top (`ActiveScrollEntry`). The reporter of that entry drives the effect, and with
+  several in one entry the first registered, which is the outermost, wins. When an entry comes to the top at its top
+  position, the bars expand. So the effect is right for a scroll position that the screen restored and for a scroll that it made itself. A screen that does not
   report (Browse, AI Radio, Settings, the similar artists sheet) falls back to an estimate from the motion of its
   content. The effect is a gradient from the page background, because Haze has no masked blur. `ProvideGlass` gives
   it to the glass layouts only, and the sources of the glass exist only while a glass control shows (not while the

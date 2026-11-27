@@ -109,6 +109,7 @@ import io.music_assistant.client.ui.compose.library.LibraryListViewModel
 import io.music_assistant.client.ui.compose.library.icon
 import io.music_assistant.client.ui.compose.library.stringResource
 import io.music_assistant.client.ui.compose.nav.ConditionalBackNavDisplay
+import io.music_assistant.client.ui.compose.nav.ScrollObservedEntry
 import io.music_assistant.client.ui.compose.party.PartyInviteSheet
 import io.music_assistant.client.ui.compose.party.PartyViewModel
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
@@ -116,6 +117,7 @@ import io.music_assistant.client.ui.compose.search.GlobalSearchRequest
 import io.music_assistant.client.ui.compose.search.SearchScreen
 import io.music_assistant.client.ui.compose.search.SearchScreenState
 import io.music_assistant.client.ui.compose.search.SearchViewModel
+import io.music_assistant.client.ui.utils.ActiveScrollEntry
 import io.music_assistant.client.ui.utils.ExpandFloatingBarsOn
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingBarsState
@@ -124,8 +126,6 @@ import io.music_assistant.client.ui.utils.TopScrollEdge
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.ui.utils.floatingBarsHiddenByKeyboard
 import io.music_assistant.client.ui.utils.glassSource
-import io.music_assistant.client.ui.utils.trackFloatingBars
-import io.music_assistant.client.ui.utils.trackScrollEdge
 import io.music_assistant.client.utils.DataConnectionState
 import io.music_assistant.client.utils.SessionState
 import kotlinx.coroutines.delay
@@ -564,6 +564,7 @@ fun MainNavigationRoot(
                     )
                     val tabRootKeys = backStacks.map { entryProvider(it.first()).contentKey }
                     ResetScrollEdgeOn(multiBackStack.currentEntryKey)
+                    ActiveScrollEntry(multiBackStack.currentKey?.let { entryProvider(it).contentKey })
                     val glassShows = underVerticalBar ||
                         (underFloatingBars && !playerExpanded && !floatingBarsHiddenByKeyboard())
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -1052,12 +1053,7 @@ private fun rememberScrollObserverDecorator(activeContentKey: Any?): NavEntryDec
     val active by rememberUpdatedState(activeContentKey)
     return remember {
         NavEntryDecorator { entry ->
-            val observed = entry.contentKey == active
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (observed) Modifier.trackFloatingBars().trackScrollEdge() else Modifier),
-            ) {
+            ScrollObservedEntry(entryKey = entry.contentKey, observed = entry.contentKey == active) {
                 entry.Content()
             }
         }

@@ -18,12 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -52,8 +54,15 @@ class ScrollEdgeState {
     private var estimate by mutableFloatStateOf(0f)
     private val reporters = mutableStateListOf<ScrollReporter>()
 
+    /** The key of the entry that is on top, set by the navigation root. Null where there is no entry. */
+    var activeEntryKey: Any? by mutableStateOf(null)
+
+    // The reporter of the entry that is on top. With several in one entry, the first one registered wins: it is the
+    // outermost, because a parent is composed before its children. Null if that entry reports nothing.
+    private fun owner(): ScrollReporter? = reporters.firstOrNull { it.entryKey == activeEntryKey }
+
     /** True once the content has scrolled under the top edge, which is where the effect shows. */
-    val scrolledUnder: Boolean get() = reporters.lastOrNull()?.scrolled?.invoke() ?: (estimate > 0f)
+    val scrolledUnder: Boolean get() = owner()?.scrolled?.invoke() ?: (estimate > 0f)
 
     internal fun register(reporter: ScrollReporter) {
         reporters += reporter
@@ -63,14 +72,15 @@ class ScrollEdgeState {
         reporters -= reporter
     }
 
-    internal fun isActive(reporter: ScrollReporter) = reporters.lastOrNull() === reporter
+    internal fun isActive(reporter: ScrollReporter) = owner() === reporter
 
     fun reset() {
         estimate = 0f
     }
 
-    val nestedScrollConnection = object : NestedScrollConnection {
+    internal fun connectionFor(entryKey: Any?): NestedScrollConnection = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (entryKey != activeEntryKey) return Offset.Zero
             when {
                 consumed.y != 0f -> estimate = (estimate - consumed.y).coerceAtLeast(0f)
                 available.y > 0f -> estimate = 0f
@@ -79,20 +89,37 @@ class ScrollEdgeState {
         }
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (available.y > 0f) estimate = 0f
+            if (entryKey == activeEntryKey && available.y > 0f) estimate = 0f
             return Velocity.Zero
         }
     }
 }
 
-internal class ScrollReporter(val scrolled: () -> Boolean)
+internal class ScrollReporter(val entryKey: Any?, val scrolled: () -> Boolean)
+
+/** The key of the entry that a screen is in, from the entry decorator. A reporter belongs to that entry. */
+val LocalScrollEntryKey: ProvidableCompositionLocal<Any?> = compositionLocalOf { null }
+
+/** Tells the glass layouts which entry is on top, so the reporter of that entry drives the effects. */
+@Composable
+fun ActiveScrollEntry(key: Any?) {
+    val edge = LocalScrollEdge.current
+    val bars = LocalFloatingBarsState.current
+    SideEffect {
+        edge?.activeEntryKey = key
+        bars?.activeEntryKey = key
+    }
+}
 
 internal val LocalScrollEdge: ProvidableCompositionLocal<ScrollEdgeState?> = compositionLocalOf { null }
 
 /** Lets the edge effect follow the scrolling of the content below this modifier. A no-op outside the glass layouts. */
 @Composable
-fun Modifier.trackScrollEdge(): Modifier =
-    LocalScrollEdge.current?.let { nestedScroll(it.nestedScrollConnection) } ?: this
+fun Modifier.trackScrollEdge(): Modifier {
+    val state = LocalScrollEdge.current ?: return this
+    val entryKey = LocalScrollEntryKey.current
+    return nestedScroll(remember(state, entryKey) { state.connectionFor(entryKey) })
+}
 
 /** Starts the estimate of the edge effect again whenever [key] changes, for example the active screen. */
 @Composable
@@ -123,14 +150,16 @@ private fun ReportScrollEdge(key: Any, scrolled: () -> Boolean) {
     val bars = LocalFloatingBarsState.current
     val current by rememberUpdatedState(scrolled)
     val scrolledNow by remember(key) { derivedStateOf { current() } }
-    val reporter = remember(key) { ScrollReporter { scrolledNow } }
+    val entryKey = LocalScrollEntryKey.current
+    val reporter = remember(key, entryKey) { ScrollReporter(entryKey) { scrolledNow } }
     DisposableEffect(edge, reporter) {
         edge.register(reporter)
         onDispose { edge.unregister(reporter) }
     }
     LaunchedEffect(edge, bars, reporter) {
-        snapshotFlow { scrolledNow }.collect { isScrolled ->
-            if (!isScrolled && edge.isActive(reporter)) bars?.expand()
+        // Also when the ownership changes: an entry at its top that comes to the top expands the bars.
+        snapshotFlow { !scrolledNow && edge.isActive(reporter) }.collect { atTopAndActive ->
+            if (atTopAndActive) bars?.expand()
         }
     }
 }

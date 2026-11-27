@@ -46,8 +46,9 @@ fun TopBarLayout(
     content: @Composable () -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(state = topAppBarState)
-    // Where the bar ends, for the fade under it. Read while drawing only.
+    // Where the bar ends, for the fade under it. Read while drawing only, and written only where the fade exists.
     var barBottom by remember { mutableIntStateOf(0) }
+    val fadeUnderBar = scrolledUnderTopEdgeReader() != null
 
     Surface {
         Column(
@@ -55,7 +56,7 @@ fun TopBarLayout(
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .softEdgeUnderBar(scrollBehavior, { barBottom }),
         ) {
-            Box(modifier = Modifier.collapsingTopBar(scrollBehavior) { barBottom = it }) {
+            Box(modifier = Modifier.collapsingTopBar(scrollBehavior) { if (fadeUnderBar) barBottom = it }) {
                 topBar()
             }
             content()
@@ -92,16 +93,19 @@ private fun Modifier.softEdgeUnderBar(scrollBehavior: TopAppBarScrollBehavior, b
     val scrolledUnder = scrolledUnderTopEdgeReader() ?: return this
     val surface = MaterialTheme.colorScheme.surface
     val fadePx = with(LocalDensity.current) { BAR_EDGE_FADE.toPx() }
-    val brush = Brush.verticalGradient(
-        0f to surface,
-        BAR_EDGE_MIDDLE to surface.copy(alpha = BAR_EDGE_MIDDLE_ALPHA),
-        1f to Color.Transparent,
-    )
     return drawWithContent {
         drawContent()
         // While the content is scrolled and while the bar is away.
         if (scrolledUnder() || scrollBehavior.state.heightOffset < 0f) {
             translate(top = barBottom().toFloat()) {
+                // The gradient runs over the fade only, not over the whole column.
+                val brush = Brush.verticalGradient(
+                    BAR_EDGE_START to surface,
+                    BAR_EDGE_MIDDLE to surface.copy(alpha = BAR_EDGE_MIDDLE_ALPHA),
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = fadePx,
+                )
                 drawRect(brush = brush, size = Size(size.width, fadePx))
             }
         }
@@ -109,5 +113,6 @@ private fun Modifier.softEdgeUnderBar(scrollBehavior: TopAppBarScrollBehavior, b
 }
 
 private val BAR_EDGE_FADE = 24.dp
+private const val BAR_EDGE_START = 0f
 private const val BAR_EDGE_MIDDLE = 0.4f
 private const val BAR_EDGE_MIDDLE_ALPHA = 0.7f
