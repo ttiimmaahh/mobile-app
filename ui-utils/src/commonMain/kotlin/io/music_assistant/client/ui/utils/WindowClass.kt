@@ -2,8 +2,15 @@ package io.music_assistant.client.ui.utils
 
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.window.core.layout.WindowSizeClass
+
+/**
+ * True inside one page of a window split in two at a hinge (iPhone Duo inner display). A page is as narrow as a phone,
+ * so [WindowClass.isWide] is false there, whatever the window is.
+ */
+val LocalInSplitPage = compositionLocalOf { false }
 
 object WindowClass {
     /**
@@ -14,9 +21,12 @@ object WindowClass {
      *
      * A compact phone in landscape qualifies. That is deliberate: landscape is the
      * case those layouts were designed for.
+     *
+     * A page of a split window (see [LocalInSplitPage]) is never wide.
      */
     @Composable
-    fun isWide(): Boolean = isAtLeastExpanded() || (isAtLeastMedium() && isLandscape())
+    fun isWide(): Boolean =
+        !LocalInSplitPage.current && (isAtLeastExpanded() || (isAtLeastMedium() && isLandscape()))
 
     @Composable
     fun isLandscape(): Boolean =

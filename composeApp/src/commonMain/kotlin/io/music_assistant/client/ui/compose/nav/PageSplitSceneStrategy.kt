@@ -34,6 +34,7 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 import io.music_assistant.client.ui.utils.FoldRegion
+import io.music_assistant.client.ui.utils.LocalInSplitPage
 import io.music_assistant.client.ui.utils.LocalReduceMotion
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.split_pick_item
@@ -126,10 +127,16 @@ private class PageSplitScene<T : Any>(
         val detail = entries.getOrNull(1)
         Box(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.width(hinge.start).fillMaxHeight()) {
-                CompositionLocalProvider(LocalSplitPage provides SplitPage.LEFT) { list.Content() }
+                CompositionLocalProvider(
+                    LocalSplitPage provides SplitPage.LEFT,
+                    LocalInSplitPage provides true,
+                ) { list.Content() }
             }
             Box(modifier = Modifier.fillMaxSize().padding(start = hinge.end)) {
-                CompositionLocalProvider(LocalSplitPage provides SplitPage.RIGHT) {
+                CompositionLocalProvider(
+                    LocalSplitPage provides SplitPage.RIGHT,
+                    LocalInSplitPage provides true,
+                ) {
                     val reduceMotion = LocalReduceMotion.current()
                     AnimatedContent(
                         targetState = detail,
