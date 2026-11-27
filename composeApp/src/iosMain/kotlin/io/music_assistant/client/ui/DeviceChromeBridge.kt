@@ -44,6 +44,8 @@ object DeviceChromeBridge {
 
     fun clearFoldRegion() = publish { it.copy(foldRegion = null, horizontalFoldRegion = null) }
 
+    fun setTent(tent: Boolean) = publish { it.copy(tent = tent) }
+
     private inline fun publish(change: (DeviceChrome) -> DeviceChrome) {
         val next = change(deviceChrome)
         if (next == deviceChrome) return

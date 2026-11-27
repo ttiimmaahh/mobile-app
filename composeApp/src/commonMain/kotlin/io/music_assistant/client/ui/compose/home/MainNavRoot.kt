@@ -87,6 +87,7 @@ import io.music_assistant.client.ui.compose.home.players.PlayersPager
 import io.music_assistant.client.ui.compose.home.players.QueueDjViewModel
 import io.music_assistant.client.ui.compose.home.players.RemoteVolumeOverlay
 import io.music_assistant.client.ui.compose.home.players.SelectPlayerSheet
+import io.music_assistant.client.ui.compose.home.players.TentNowPlaying
 import io.music_assistant.client.ui.compose.home.players.contentDescription
 import io.music_assistant.client.ui.compose.home.players.iconRes
 import io.music_assistant.client.ui.compose.home.players.overflowLabel
@@ -611,6 +612,17 @@ fun MainNavigationRoot(
                 data?.allPlayerData?.firstOrNull { it.playerId == id }?.player
             },
         )
+        // Over the app, not in its navigation, so closing it leaves every screen as it was.
+        if (LocalDeviceChrome.current.tent) {
+            TentNowPlaying(
+                state = playersState,
+                homeScreenViewModel = homeScreenViewModel,
+                actionsViewModel = playerActionsViewModel,
+                dspSettingsViewModel = dspSettingsViewModel,
+                providerViewModel = providerViewModel,
+                onSelectPlayer = { playerSheet = PlayerSheetStart.Players },
+            )
+        }
         ToastHost(toastState = toastState)
     }
 }

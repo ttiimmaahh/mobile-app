@@ -8,7 +8,7 @@ The **Accent color** section sets the main color of the app. Tap a color to sele
 
 | Option | Description |
 |---|---|
-| **Allow landscape on all devices** | Lets the app use landscape on a phone. A large screen, for example a tablet or the inner display of a foldable, always allows landscape. This option is experimental, so some screens can look wrong in landscape. |
+| **Allow landscape on all devices** | Lets the app use landscape on a phone. A large screen, for example a tablet or the inner display of a foldable, always allows landscape. On an iPhone Duo that stands in tent mode (partly folded, standing on its long edges), the app always rotates, and it shows a large Now Playing screen while the selected player has media. Tap or swipe down the bar at the top to close that screen until the next time you put the phone in tent mode. This option is experimental, so some screens can look wrong in landscape. |
 | **Volume buttons control the selected player** | Android only. While the app is open and a different player than this device is selected, the volume buttons change the volume of that player. |
 | **Show playback on Lock Screen and Dynamic Island** | iOS only. Shows the player that you control as a Live Activity, with buttons for previous, play or pause, and next, while it plays on a speaker other than this device. A paused player stays for 10 minutes. This device already shows its own playback in the system player, so it has no Live Activity. The option is on by default. |
 | **Share logs** | Shares the diagnostic logs of the app. Use the logs to find a connection problem or to report a bug. |
