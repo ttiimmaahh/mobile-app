@@ -592,12 +592,17 @@ actual class PlatformFeature {
   (`ItemDetails`, `ItemList`). An entry without a role (Discover, AI Radio) stays single-pane. `planPageSplit` is the
   rule: the last LIST entry must have only DETAIL entries above it, and the scene holds that list and the top entry if
   it is a detail. Before anything opens, the right page shows a placeholder. The scene key comes from the list, so
-  opening or closing an item does not slide the whole scene, and the right page fades between items instead.
+  opening or closing an item does not slide the whole scene, and the right page swaps the item at once (a fade kept a
+  popped entry composed, where it could still take a tap, and it did not follow a back gesture).
   `previousEntries` drops the top entry only, so back pops one entry. The hinge band stays empty. `LocalSplitPage`
   tells an entry which page it is on, and `forSplitPage` removes the end padding on the left page and the start
   padding on the right page. A list opens an item with `MultiBackStack.popAbove(listKey)` first, so the new item
   replaces the open one, and the open item is not opened again. The back of a list pops it with the items above it.
-  Without a hinge, the same back stack shows one page as before.
+  Without a hinge, the same back stack shows one page as before. The split needs a vertical bar area too, because the
+  hinge is measured from the window edge and the navigation rail would move the content. The hinge is physical, so the
+  pages are placed left to right in every layout direction, `forSplitPage` drops the padding of the physical inner
+  side, and only the page on the trailing side keeps the vertical bar area in its `LocalDeviceChrome`. A page is
+  never wide (`LocalInSplitPage`, `WindowClass.isWide`).
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom

@@ -573,7 +573,10 @@ fun MainNavigationRoot(
                     ResetScrollEdgeOn(multiBackStack.currentEntryKey)
                     ActiveScrollEntry(multiBackStack.currentKey?.let { entryProvider(it).contentKey })
                     // A book-style window shows a library list on one page and the opened item on the other.
-                    val pageSplit = LocalDeviceChrome.current.pageSplit?.takeIf { WindowClass.isWide() }
+                    // The hinge is measured from the window edge, so it needs content that starts there: beside a
+                    // vertical bar, which never has the navigation rail.
+                    val pageSplit = LocalDeviceChrome.current.pageSplit
+                        ?.takeIf { underVerticalBar && WindowClass.isWide() }
                     val glassShows = underVerticalBar ||
                         (underFloatingBars && !playerExpanded && !floatingBarsHiddenByKeyboard())
                     Box(modifier = Modifier.fillMaxSize()) {
