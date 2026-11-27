@@ -392,6 +392,27 @@ actual class PlatformFeature {
   does not report back, so the intent finishes when the command is handed over. The intent then waits up to 2 s
   for a snapshot that was written after the press, so the reload of WidgetKit finds the result. The Live Activity
   buttons and `LiveActivityCommand` do not change.
+- **App Intents (iOS)**: Shortcuts, Spotlight, the Action button and the Siri phrases of the App Shortcuts use
+  App Intents (`iosApp/AppIntents/`, app target only). They need no SiriKit entitlement, so a Personal Team build
+  has them too. They run in the app process, possibly one that started in the background, so
+  `KmpAppIntentBackend.install()` runs from `iOSApp.init`. The intents are Play (Resume), Pause, Next track,
+  Previous track, Play music (`PlayMediaIntent`), Set volume, Change volume and Switch speaker. An optional
+  speaker means the selected player, like the widgets. `AppIntentBackend` is the seam between the intents and
+  Kotlin, so the Swift tests give a fake. The Kotlin entries are `KmpHelper.appIntent...`. They share the wake, wait
+  and 15 s budget of `sendPlayerCommand` (`awaitPlayers`), and answer an `AppIntentOutcome` that Swift turns into an
+  `IntentFailure` message (not signed in, no speaker, speaker unavailable, no volume control, timeout). The rules are
+  in `data/intents/AppIntentSupport.kt`. Transport buttons use `widgetPlayerAction`, so they send what the fresh
+  state needs. Play music goes through `PlayDispatcher` with `appIntentPlayRequest`: "Play now" is `replace`,
+  and "Shuffle" is `replace` with `shuffle`, only for a container and only on a server with the flag
+  (`PlayMediaSupport`), else it is plain "Play now". Volume sends the slider command: `GroupVolumeSet` for a
+  player with bound children, else `VolumeSet`. The built-in player has no volume of its own, so its volume
+  intents answer "no volume control". `SpeakerEntity` lists the reachable players of the app list (the built-in
+  player included). `MediaItemEntity` has the media uri as id and no artwork. Its query suggests the recently
+  played row and the first library playlists (10 each), searches with the server search of CarPlay and Siri,
+  and resolves a saved uri with `music/item_by_uri`. `AppShortcutsRefresher` calls
+  `updateAppShortcutParameters()` at launch, when the speakers change and when the app becomes active. The SiriKit
+  handler (`SiriIntentHandler`) is unchanged. It plays on the built-in player only, and the intents play on the
+  selected player.
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not

@@ -192,7 +192,8 @@ const val RECENTLY_PLAYED_FOLDER_ID = "recently_played"
  * The suggested items of the media picker: the recently played items, then the library playlists,
  * without repeats, at most [APP_INTENT_SUGGESTIONS_PER_SOURCE] of each.
  */
-fun appIntentSuggestions(recent: List<AppMediaItem>, playlists: List<AppMediaItem>): List<AppIntentMedia> =
-    (recent.mapNotNull { it.toAppIntentMedia() }.take(APP_INTENT_SUGGESTIONS_PER_SOURCE) +
-        playlists.mapNotNull { it.toAppIntentMedia() }.take(APP_INTENT_SUGGESTIONS_PER_SOURCE))
-        .distinctBy { it.uri }
+fun appIntentSuggestions(recent: List<AppMediaItem>, playlists: List<AppMediaItem>): List<AppIntentMedia> {
+    val recentRows = recent.mapNotNull { it.toAppIntentMedia() }.take(APP_INTENT_SUGGESTIONS_PER_SOURCE)
+    val playlistRows = playlists.mapNotNull { it.toAppIntentMedia() }.take(APP_INTENT_SUGGESTIONS_PER_SOURCE)
+    return (recentRows + playlistRows).distinctBy { it.uri }
+}

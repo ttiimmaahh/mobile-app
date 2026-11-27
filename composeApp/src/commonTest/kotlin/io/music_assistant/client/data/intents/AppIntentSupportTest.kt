@@ -107,17 +107,20 @@ class AppIntentVolumeTest {
         assertEquals(PlayerAction.GroupVolumeSet(40.0), appIntentVolumeSet(speaker("g", bound = true), 40))
     }
 
+    private fun step(volume: Float, up: Boolean, step: Int = 10) =
+        appIntentVolumeStep(speaker("a", volume = volume), up = up, step = step)
+
     @Test
     fun stepGoesUpAndDownFromTheCurrentLevelAndStaysInRange() {
-        assertEquals(PlayerAction.VolumeSet(60.0), appIntentVolumeStep(speaker("a", volume = 50f), up = true, step = 10))
-        assertEquals(PlayerAction.VolumeSet(40.0), appIntentVolumeStep(speaker("a", volume = 50f), up = false, step = 10))
-        assertEquals(PlayerAction.VolumeSet(100.0), appIntentVolumeStep(speaker("a", volume = 95f), up = true, step = 10))
-        assertEquals(PlayerAction.VolumeSet(0.0), appIntentVolumeStep(speaker("a", volume = 4f), up = false, step = 10))
+        assertEquals(PlayerAction.VolumeSet(60.0), step(50f, up = true))
+        assertEquals(PlayerAction.VolumeSet(40.0), step(50f, up = false))
+        assertEquals(PlayerAction.VolumeSet(100.0), step(95f, up = true))
+        assertEquals(PlayerAction.VolumeSet(0.0), step(4f, up = false))
     }
 
     @Test
     fun aNegativeStepNeverReversesTheDirection() {
-        assertEquals(PlayerAction.VolumeSet(50.0), appIntentVolumeStep(speaker("a", volume = 50f), up = true, step = -20))
+        assertEquals(PlayerAction.VolumeSet(50.0), step(50f, up = true, step = -20))
     }
 
     @Test

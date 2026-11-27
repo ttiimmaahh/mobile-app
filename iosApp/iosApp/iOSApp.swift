@@ -292,6 +292,12 @@ struct iOSApp: App {
         WidgetCommandHandler.install()
         MainActor.assumeIsolated { WidgetSnapshotWriter.shared.start() }
 
+        // App Intents for Shortcuts, Spotlight, the Action button and Siri phrases. They run in
+        // this process, possibly one that started in the background, so the backend is installed
+        // here, and the App Shortcut parameters follow the player list.
+        KmpAppIntentBackend.install()
+        MainActor.assumeIsolated { AppShortcutsRefresher.shared.start() }
+
         // App-wide, so it belongs here for the same reason bootstrapKmp() does:
         // a CarPlay-only cold launch never connects the WindowGroup, so anything
         // installed from a SwiftUI callback is unreachable on that path. The handler
