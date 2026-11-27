@@ -6,8 +6,8 @@ import Foundation
 struct PlaybackActivityAttributes: ActivityAttributes {
     typealias ContentState = PlaybackActivityState
 
-    /// The player that the activity shows. It never changes: another player gets a new activity.
-    /// Not truncated, because the buttons use it to find the player.
+    /// The player that the activity shows, as `PlaybackPlayerId.attributeId(for:)` makes it. It
+    /// never changes: another player gets a new activity. The buttons use it to find the player.
     var playerId: String
 
     /// The deep link that a tap on the activity opens: the players pager with this player selected.
@@ -16,7 +16,10 @@ struct PlaybackActivityAttributes: ActivityAttributes {
         components.scheme = "musicassistant"
         components.host = "app"
         components.path = "/players"
-        components.queryItems = [URLQueryItem(name: "player", value: playerId)]
+        // A hashed id means nothing to the Kotlin side: open the pager for the selected player.
+        if !PlaybackPlayerId.isHashed(playerId) {
+            components.queryItems = [URLQueryItem(name: "player", value: playerId)]
+        }
         return components.url
     }
 }

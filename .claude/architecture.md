@@ -310,25 +310,44 @@ actual class PlatformFeature {
   The button flags come from `transportState` and `mainTransport`, the same rules as the player buttons.
 
   `LiveActivityCoordinator` (Swift, `iosApp/LiveActivity/`) starts, updates and ends the one activity. It
-  throttles updates to one a second and ends the activity 3 s after a `null` value, because a process that an App
-  Intent starts in the background sees `null` until the session connects. When the app goes to the background,
-  the activity gets one update with a stale date 30 s after the expected end of the track, because iOS then
-  suspends the app. A stale activity shows "Open to refresh" instead of the bar. A launch ends the activities that
-  do not match the first value. An activity cannot start while the app is in the background; the next change or
-  the return to the foreground tries again. The content state must encode to less than 4 KB with the
-  attributes. So `PlaybackActivityState` cuts the texts by UTF-8 bytes, uses short JSON keys, and carries the
-  artwork as a JPEG of at most 2400 bytes (`ArtworkThumbnail`, 96 px down to 48 px). The thumbnail comes from the
-  artwork pipeline (`NativeArtworkLoader`), not from a separate download, because a Live Activity cannot load
-  network images. A tap opens `musicassistant://app/players?player=<id>`.
+  throttles updates to one a second. `KmpHelper.observeLiveActivity` gives a `LiveActivityUpdate`: a content, or
+  no content that is `isConfirmed` only once the session and the player list are ready. Before that, "no
+  content" means "unknown" and ends nothing, because a process that an App Intent starts in the background needs
+  seconds to connect. A confirmed absence ends the activity after 1.5 s. An activity of the same player is
+  updated whether it is active or stale, because iOS refuses a request from the background. A request waits
+  for a foreground active scene (`UIScene.didActivateNotification`), is checked again after the awaits, and
+  retries once after a refusal. A stale date is set while the app is in the background and plays (30 s after the
+  expected end of the track), and always while paused (the end of the 10 minute timeout, carried in
+  `LiveActivityContent.pauseRemainingMs`). A stale activity shows "Open to refresh" instead of the bar. Every
+  request and update sets the `relevanceScore` through `PlaybackActivityRelevance.score`: 100 while playing, 50
+  while paused, 10 when stale. The default of 0 loses the Dynamic Island to the status cards of other apps. Only a
+  push from the server could end an activity while the app is suspended, and the app does not use push, so a
+  paused card can outlive its timeout until the app runs again, and then it ends at once. The artwork reloads
+  through the shared loader when the media changes and when the app returns to the foreground, and encoding
+  happens off the main actor. A request counter drops late results.
+
+  The payload of attributes and content state must encode to less than 4 KB. `PlaybackActivityEncoding.fit`
+  measures the real encoding of both (JSON escapes and base64 included) and drops the thumbnail first, then
+  cuts the texts, until the size is under 3968 bytes. `PlaybackActivityState` already cuts the texts by UTF-8
+  bytes and uses short JSON keys. The artwork is a JPEG of at most 2400 bytes (`ArtworkThumbnail`, 96 px down to
+  48 px) from the artwork pipeline (`NativeArtworkLoader`), because a Live Activity cannot load network images.
+  A player id of more than 128 bytes goes into the attributes as `~` and a hash (`PlaybackPlayerId`); the app maps
+  it back (`PlaybackPlayerIdMap`). A tap opens `musicassistant://app/players?player=<id>`.
 
   The buttons are App Intents (`PlaybackIntents.swift`, `LiveActivityIntent`). They compile into the extension
   too, but they run in the app process. They call `PlaybackCommandRouter`, which the app wires to
-  `LiveActivityCommandHandler`. That handler shows the play/pause change at once, then
-  `KmpHelper.sendLiveActivityCommand` wakes the command session, waits up to 10 s for the session and the
-  player list, and sends the command through `MainDataSource.playerAction`. Failure reverts the display. The
-  extension target needs its own App ID `<app id>.LiveActivity` and, for the Manual release signing, a profile
-  named by `MA_LA_SIGN_PROFILE_Manual` in `Config.xcconfig`. Its `CFBundleVersion` must equal the app's, so the
-  run script phase "Match app build number" copies it from the app Info.plist into the built extension plist.
+  `LiveActivityCommandHandler`. That handler shows the play/pause change at once, with a token for the press.
+  `KmpHelper.sendLiveActivityCommand` then wakes the command session, waits for it and for fresh player data
+  (`Data`, not `Stale`), checks the target (remote and available) and awaits
+  `MainDataSource.sendRemotePlayerAction`, all in one 15 s budget. It reports whether the server took the
+  command, and the intent returns only then. A failure reverts the display, but only if the token is still the
+  newest press. The extension target needs its own App ID `<app id>.LiveActivity` and, for the Manual release
+  signing, a profile named by `MA_LA_SIGN_PROFILE_Manual` in `Config.xcconfig`, which `ios-release.yml` installs
+  from the secret `IOS_LIVE_ACTIVITY_PROFILE_BASE64` and `ExportOptions.plist` maps. Its `CFBundleVersion` must
+  equal the app's. The first build phase of the extension generates the plist that the target uses
+  (`INFOPLIST_FILE`) from the extension plist and the build number of the app, with declared inputs and output.
+  The widget strings are in the String Catalog `LiveActivityExtension/Localizable.xcstrings` (English only,
+  for Lokalise to pick up later).
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not

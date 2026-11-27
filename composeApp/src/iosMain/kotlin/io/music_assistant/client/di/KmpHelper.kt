@@ -21,7 +21,7 @@ import io.music_assistant.client.data.NowPlayingTrack
 import io.music_assistant.client.data.NowPlayingTransport
 import io.music_assistant.client.data.executeLocalPlayerDispatch
 import io.music_assistant.client.data.liveactivity.LiveActivityCommand
-import io.music_assistant.client.data.liveactivity.LiveActivityContent
+import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.QueueOption
@@ -100,8 +100,8 @@ fun interface Cancellable { fun cancel() }
 /** CarPlay round-trip budget before a fetch surfaces a disconnected affordance. */
 private const val FETCH_TIMEOUT_MS = 5_000L
 
-/** Budget for a Live Activity button to find the session and the player. */
-private const val LIVE_ACTIVITY_COMMAND_TIMEOUT_MS = 10_000L
+/** One budget for a Live Activity button: the session, the player list and the request. */
+private const val LIVE_ACTIVITY_COMMAND_TIMEOUT_MS = 15_000L
 
 /**
  * KmpHelper - Bridge for accessing Koin dependencies from Swift
@@ -327,11 +327,13 @@ object KmpHelper : KoinComponent {
     // MARK: - Live Activity
 
     /**
-     * Subscribe to the Live Activity content: the selected remote player while it plays or
-     * recently paused, else null. Replays on subscribe. A position is only sent again after a
-     * seek or a pause, because the Live Activity animates its progress by itself.
+     * Subscribe to the Live Activity: the selected remote player while it plays or recently
+     * paused. Replays on subscribe. An update without content ends the activity only if it
+     * [LiveActivityUpdate.isConfirmed]: before the session and the player list are ready, "no
+     * content" means "unknown". A position is only sent again after a seek or a pause, because
+     * the Live Activity animates its progress by itself.
      */
-    fun observeLiveActivity(onChanged: (LiveActivityContent?) -> Unit): Cancellable {
+    fun observeLiveActivity(onChanged: (LiveActivityUpdate) -> Unit): Cancellable {
         val job = mainScope.launch {
             mainDataSource.liveActivityContent.collect { onChanged(it) }
         }
@@ -340,9 +342,11 @@ object KmpHelper : KoinComponent {
 
     /**
      * A button of the Live Activity, from an App Intent that may run in a process that just
-     * started. Wakes the command session, waits up to [LIVE_ACTIVITY_COMMAND_TIMEOUT_MS] for
-     * the session and the player list, then sends the command through the same path as the
-     * player buttons. [completion] gets false if the command could not be sent in time.
+     * started. Wakes the command session, waits for it and for fresh player data, checks the
+     * target there, and sends the command through the same awaitable path as the volume keys
+     * (`MainDataSource.sendRemotePlayerAction`). One budget ([LIVE_ACTIVITY_COMMAND_TIMEOUT_MS])
+     * covers all of it, and [completion] is always called, with true only if the server took
+     * the command.
      */
     fun sendLiveActivityCommand(
         playerId: String,
@@ -350,16 +354,24 @@ object KmpHelper : KoinComponent {
         completion: (Boolean) -> Unit,
     ) {
         mainScope.launch {
-            val sent = withTimeoutOrNull(LIVE_ACTIVITY_COMMAND_TIMEOUT_MS) {
-                serviceClient.requestCommandRecovery()
-                serviceClient.isReadyForCommands.first { it }
-                val players = mainDataSource.playersData.first { it is DataState.Data }
-                (players as? DataState.Data)?.data?.byId(playerId)
-            }?.let { data ->
-                mainDataSource.playerAction(data, command.toPlayerAction(data))
-                true
-            } ?: false
-            completion(sent)
+            val taken = try {
+                withTimeoutOrNull(LIVE_ACTIVITY_COMMAND_TIMEOUT_MS) {
+                    serviceClient.requestCommandRecovery()
+                    serviceClient.isReadyForCommands.first { it }
+                    // `Data`, not `Stale`: after a reconnect the list is the server's again.
+                    val players = mainDataSource.playersData.first { it is DataState.Data }
+                    val target = (players as? DataState.Data)?.data?.byId(playerId)
+                        // The activity shows a remote player. Never turn a tap into a local command.
+                        ?.takeIf { !it.isLocal && it.player.isAvailable }
+                    target?.let { mainDataSource.sendRemotePlayerAction(it, command.toPlayerAction(it)) }
+                } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.w(e) { "Live Activity command $command failed" }
+                false
+            }
+            completion(taken)
         }
     }
 

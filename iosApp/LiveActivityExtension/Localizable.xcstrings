@@ -1,0 +1,62 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Next track" : {
+      "comment" : "VoiceOver label of the next button of the Live Activity.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Next track" } }
+      }
+    },
+    "Open to refresh" : {
+      "comment" : "Shown in place of the progress bar when the Live Activity could not be updated for a while.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open to refresh" } }
+      }
+    },
+    "Pause" : {
+      "comment" : "VoiceOver label of the main button of the Live Activity while it plays.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pause" } }
+      }
+    },
+    "Paused" : {
+      "comment" : "VoiceOver label of the compact Dynamic Island glyph while the player is paused.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Paused" } }
+      }
+    },
+    "Play" : {
+      "comment" : "VoiceOver label of the main button of the Live Activity while it is paused.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Play" } }
+      }
+    },
+    "Playing" : {
+      "comment" : "VoiceOver label of the compact Dynamic Island glyph while the player plays.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Playing" } }
+      }
+    },
+    "Previous track" : {
+      "comment" : "VoiceOver label of the previous button of the Live Activity.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Previous track" } }
+      }
+    },
+    "Stop" : {
+      "comment" : "VoiceOver label of the main button for a stream that cannot pause, like a radio station.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
