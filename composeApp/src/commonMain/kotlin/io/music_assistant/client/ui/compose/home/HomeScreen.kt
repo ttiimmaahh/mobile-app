@@ -63,6 +63,9 @@ import io.music_assistant.client.ui.compose.common.providers.ProviderIconFetcher
 import io.music_assistant.client.ui.compose.common.toDisplayString
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
+import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
+import io.music_assistant.client.ui.utils.clearOfVerticalBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import musicassistantclient.composeapp.generated.resources.Res
@@ -166,13 +169,14 @@ fun HomeScreen(
                 LazyColumn(
                     modifier = Modifier.testTag(HomeScreenSemantics.LIST_TAG),
                     state = state.lazyListState,
-                    contentPadding = contentPadding,
+                    // The rows run under the strip of a vertical bar. Their headers and cards clear it.
+                    contentPadding = contentPadding.bleedingUnderVerticalBar(),
                 ) {
                     // Hidden in edit mode: the reorder callback uses list indices of the rows only.
                     unsupportedInstallServerId?.takeIf { !editMode }?.let { serverId ->
                         item(key = UNSUPPORTED_INSTALL_KEY) {
                             UnsupportedInstallCard(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.clearOfVerticalBar().padding(horizontal = 16.dp, vertical = 8.dp),
                                 onOpenSettings = onOpenSettings,
                                 onDismiss = { homeScreenViewModel.dismissUnsupportedInstall(serverId) },
                             )
@@ -205,6 +209,7 @@ fun HomeScreen(
                                     Row(
                                         modifier = Modifier
                                             .align(Alignment.CenterEnd)
+                                            .clearOfVerticalBar()
                                             .padding(end = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -322,6 +327,7 @@ private fun LandingPageTopBar(
     onToggleEditMode: () -> Unit,
 ) {
     TopAppBar(
+        windowInsets = topBarWindowInsets(),
         title = {
             Text(
                 stringResource(Res.string.nav_discover),

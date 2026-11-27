@@ -40,19 +40,20 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,9 +81,11 @@ import androidx.window.core.layout.WindowSizeClass
 import compose.icons.TablerIcons
 import compose.icons.tablericons.GripVertical
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.ProvideGlass
 import io.music_assistant.client.ui.utils.VerticalBarArea
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.ui.utils.fadingEdges
+import io.music_assistant.client.ui.utils.glassBackground
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableColumn
 
@@ -97,7 +100,6 @@ fun AdaptiveNavigationBarLayout(
     appName: String,
     sections: List<Section>,
     trailingItem: NavigationItem? = null,
-    playbackItems: List<PlaybackItem> = emptyList(),
     showNavigation: Boolean = true,
     // The drawer of the narrow layout. The wide layout shows the rail and ignores it.
     drawerState: DrawerState = rememberDrawerState(DrawerValue.Closed),
@@ -122,16 +124,46 @@ fun AdaptiveNavigationBarLayout(
         }
     }
 
-    if (WindowClass.isWide()) {
-        RailLayout(
+    // The vertical bar and the floating player are glass capsules over the content, on iPhone Duo only.
+    ProvideGlass(enabled = LocalDeviceChrome.current.verticalBarArea != null) {
+        AdaptiveNavigationBarLayoutContent(
             appName = appName,
             sections = sections,
             trailingItem = trailingItem,
-            playbackItems = playbackItems,
+            showNavigation = showNavigation,
+            drawerState = drawerState,
+            navigationBarHeight = navigationBarHeight,
+            maxNavigationBarItems = maxNavigationBarItems,
+            menuLabel = menuLabel,
+            moreLabel = moreLabel,
+            editState = editState,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun AdaptiveNavigationBarLayoutContent(
+    appName: String,
+    sections: List<Section>,
+    trailingItem: NavigationItem?,
+    showNavigation: Boolean,
+    drawerState: DrawerState,
+    navigationBarHeight: Dp,
+    maxNavigationBarItems: Int,
+    menuLabel: String,
+    moreLabel: String,
+    editState: EditableListState?,
+    content: @Composable BoxScope.(contentPadding: PaddingValues, drawerOpen: Boolean) -> Unit,
+) {
+    // A vertical bar area (iPhone Duo) has no permanent sidebar, even in a wide window: the content runs
+    // edge to edge, and the menu of the vertical bar opens the drawer.
+    if (WindowClass.isWide() && LocalDeviceChrome.current.verticalBarArea == null) {
+        RailLayout(
+            appName = appName,
+            sections = sections,
             showNavigation = showNavigation,
             editState = editState,
-            maxNavigationBarItems = maxNavigationBarItems,
-            moreLabel = moreLabel,
             content = content,
         )
     } else {
@@ -139,7 +171,6 @@ fun AdaptiveNavigationBarLayout(
             appName = appName,
             sections = sections,
             trailingItem = trailingItem,
-            playbackItems = playbackItems,
             showNavigation = showNavigation,
             navigationBarHeight = navigationBarHeight,
             menuLabel = menuLabel,
@@ -156,18 +187,12 @@ fun AdaptiveNavigationBarLayout(
 private fun RailLayout(
     appName: String,
     sections: List<Section>,
-    trailingItem: NavigationItem?,
-    playbackItems: List<PlaybackItem>,
     showNavigation: Boolean,
     editState: EditableListState?,
-    maxNavigationBarItems: Int,
-    moreLabel: String,
     content: @Composable (BoxScope.(PaddingValues, Boolean) -> Unit),
 ) {
     // Across a vertical fold the rail takes the left page and the content the right one.
-    val deviceChrome = LocalDeviceChrome.current
-    val fold = deviceChrome.foldRegion
-    val verticalBarArea = deviceChrome.verticalBarArea
+    val fold = LocalDeviceChrome.current.foldRegion
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth()) {
             if (showNavigation) {
@@ -198,23 +223,10 @@ private fun RailLayout(
                     .fillMaxHeight()
                     // The content slides while it changes screens. Clip it, so that a screen that leaves
                     // does not draw over the rail.
-                    .clipToBounds()
-                    // An expanded player keeps its background under the strip and insets its own content.
-                    .padding(end = if (showNavigation) verticalBarArea?.trailingInset ?: 0.dp else 0.dp),
+                    .clipToBounds(),
             ) {
                 content(PaddingValues(), false)
             }
-        }
-        if (verticalBarArea != null) {
-            VerticalNavigationBar(
-                area = verticalBarArea,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = verticalBarArea.end, bottom = verticalBarArea.bottom),
-                playbackItems = playbackItems,
-                items = sections.first().items.take(maxNavigationBarItems) + listOfNotNull(trailingItem),
-                moreLabel = moreLabel,
-            )
         }
     }
 }
@@ -224,7 +236,6 @@ private fun BarWithDrawerLayout(
     appName: String,
     sections: List<Section>,
     trailingItem: NavigationItem?,
-    playbackItems: List<PlaybackItem>,
     showNavigation: Boolean,
     navigationBarHeight: Dp,
     menuLabel: String,
@@ -315,7 +326,6 @@ private fun BarWithDrawerLayout(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = verticalBarArea.end, bottom = verticalBarArea.bottom),
-                    playbackItems = playbackItems,
                     items = barItems,
                     moreLabel = moreLabel,
                 )
@@ -490,14 +500,12 @@ private fun verticalBarCapacity(area: VerticalBarArea): Int {
 
 /**
  * The navigation bar for a [VerticalBarArea]: icons only, because the strip is too narrow for labels.
- * The [playbackItems] come first.
  *
  * The strip is shared with the status bar and the Dynamic Island, which grows downwards when a Live
  * Activity arrives. Buttons that no longer fit move into an overflow menu, as Apple's guidelines ask.
  */
 @Composable
 private fun VerticalNavigationBar(
-    playbackItems: List<PlaybackItem>,
     items: List<NavigationItem>,
     moreLabel: String,
     area: VerticalBarArea,
@@ -506,21 +514,20 @@ private fun VerticalNavigationBar(
     // Never more buttons than the area the system left for the bar; with room for one, only "more".
     val capacity = verticalBarCapacity(area)
     if (capacity == 0) return
-    val entries = playbackItems.map { it.toBarEntry() } + items.map { it.toBarEntry() }
+    val entries = items.map { it.toBarEntry() }
     val visible = if (capacity >= 2 && entries.size <= capacity) entries else entries.take(capacity - 1)
     val overflow = entries.drop(visible.size)
     var overflowOpen by remember { mutableStateOf(false) }
 
-    Surface(
-        modifier = modifier
-            .width(VerticalBarWidth)
-            .testTag(NavigationBarSemantics.TAG),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 3.dp,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // Glass: the content scrolls under the bar.
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Column(
+            modifier = modifier
+                .width(VerticalBarWidth)
+                .testTag(NavigationBarSemantics.TAG)
+                .glassBackground(CircleShape),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             visible.forEach { entry ->
                 VerticalBarButton(entry)
             }
@@ -583,7 +590,7 @@ private fun VerticalBarButton(entry: VerticalBarEntry) {
     }
 }
 
-/** One button of the vertical bar, from a [PlaybackItem] or a [NavigationItem]. */
+/** One button of the vertical bar, from a [NavigationItem]. */
 private class VerticalBarEntry(
     val icon: ImageVector,
     val label: String,
@@ -591,15 +598,6 @@ private class VerticalBarEntry(
     val selected: Boolean,
     val enabled: Boolean,
     val onClick: () -> Unit,
-)
-
-private fun PlaybackItem.toBarEntry() = VerticalBarEntry(
-    icon = icon,
-    label = label,
-    contentDescription = label,
-    selected = false,
-    enabled = enabled,
-    onClick = onClick,
 )
 
 private fun NavigationItem.toBarEntry() = VerticalBarEntry(
@@ -687,17 +685,6 @@ data class NavigationItem(
     val id: String = label,
     /** Text for the vertical overflow menu. Null uses [label]. */
     val overflowLabel: String? = null,
-)
-
-/**
- * A playback button of the vertical bar, for example Play or Next. Only the vertical bar shows it.
- * While [enabled] is false, the button shows dimmed and ignores taps.
- */
-data class PlaybackItem(
-    val icon: ImageVector,
-    val label: String,
-    val enabled: Boolean,
-    val onClick: () -> Unit,
 )
 
 fun <T : NavKey> MultiBackStack<T>.createNavigationItem(

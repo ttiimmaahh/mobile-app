@@ -504,6 +504,32 @@ actual class PlatformFeature {
   In one test series on iPhone Duo (iOS 27.1), the hinge sent updates during each movement. The series did not show
   if the hinge can miss an update. On other devices each value is null and the layouts do not change. A test gives a
   value with `App(deviceChrome = …)` or `LocalDeviceChrome`.
+
+  A vertical bar area makes the app look like Apple Music on iPhone Duo: the content runs edge to edge under the
+  strip, and the controls float over it as glass capsules. `ProvideGlass`, `glassSource` and `glassBackground`
+  (`ui-utils`, `Glass.kt`, Haze 2.0.0) are the one glass material: a backdrop blur, a light tint from `surfaceContainerHigh`,
+  a second tint from `surface` that keeps text readable over light artwork, and a hairline outline. `AdaptiveNavigationBarLayout` provides the backdrop only beside a vertical bar area, and
+  `MainNavRoot` puts `glassSource` on the screens. A glass capsule must not be inside its source, so the capsules are
+  siblings of the screens. The expanded player is a source too, because it covers the screens.
+  The vertical bar is a glass capsule with navigation only (menu, Discover, Search, the player selection, and
+  More). It has no playback buttons. The collapsed player (`FloatingBar`) is a glass capsule above the bottom edge,
+  16 dp from the leading edge and 12 dp from the strip. The artwork sits 8 dp from the top, bottom and
+  leading edge, so its corners are concentric to the capsule. The page dots of several players take no height: they sit
+  in the top margin. A compact window shows artwork, title, Play and Next. A wide window adds the wide transport
+  (shuffle, previous, next, repeat) and a queue button. It adds a lyrics button while the current track has lyrics or
+  a transcript, and `PlayersPager` loads them for the capsule. Both buttons open the full player, which shows the side
+  queue, and the lyrics button also asks for the lyrics. The capsule has no more menu, because the menu of the full
+  player is built from the state of `PlayersPager`. A tap expands the player as before. A window
+  with a vertical bar area never shows the permanent sidebar rail, also not when it is wide. The menu of the
+  vertical bar opens the drawer, as in the compact window.
+  The scaffold padding keeps `trailingInset` as its end padding, and the floating player adds its height to the
+  bottom. Vertical lists and grids use it as it is, so their columns stay clear of the strip. A list whose rows scroll
+  sideways uses `bleedingUnderVerticalBar` (`ui-utils`, `VerticalBarInset.kt`) for its own padding. Then
+  `CategoryRow` keeps its header clear of the strip and takes the strip as the end padding of its `LazyRow`, so the
+  last card can scroll clear of it, and the cards pass under it. A fixed element of such a list uses
+  `clearOfVerticalBar`. Every top app bar takes `topBarWindowInsets` (`ui/compose/nav/TopBarInsets.kt`) as its window insets, so the
+  actions end before the strip while the background of the bar runs under it. `ItemHeader` also keeps its content
+  clear of the strip while its colored wash reaches the window edge. Home, Search and the artist page work this way.
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom

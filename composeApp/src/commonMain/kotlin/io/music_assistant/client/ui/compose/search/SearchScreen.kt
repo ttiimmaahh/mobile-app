@@ -75,7 +75,9 @@ import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.library.FilterAction
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
+import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import musicassistantclient.composeapp.generated.resources.Res
@@ -172,6 +174,7 @@ private fun SearchTopBar(
     onFiltersChanged: (List<MediaType>, Boolean, List<String>?) -> Unit,
 ) {
     TopAppBar(
+        windowInsets = topBarWindowInsets(),
         title = {
             SearchInput(
                 query = searchState.query,
@@ -442,7 +445,8 @@ private fun SearchContent(
                                     .fillMaxSize()
                                     .clearFocusOnScroll(),
                                 state = lazyListState,
-                                contentPadding = contentPadding,
+                                // The rows run under the strip of a vertical bar, and clear it themselves.
+                                contentPadding = contentPadding.bleedingUnderVerticalBar(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 preparedItems.forEach { (stringTitle, items) ->

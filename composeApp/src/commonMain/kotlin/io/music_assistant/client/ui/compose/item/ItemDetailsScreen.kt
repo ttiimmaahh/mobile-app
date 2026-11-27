@@ -127,6 +127,7 @@ import io.music_assistant.client.ui.compose.nav.TopBarLayout
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.fullBleed
 import io.music_assistant.client.ui.theme.AppTheme
+import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
 import kotlinx.coroutines.flow.StateFlow
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.album_disc_header
@@ -1196,7 +1197,8 @@ private fun ArtistContent(
     NoOverscroll {
         LazyColumn(
             modifier = Modifier.testTag(ItemDetailsScreenSemantics.LIST_TAG),
-            contentPadding = contentPadding,
+            // The rows run under the strip of a vertical bar. The row headers clear it, and the header does itself.
+            contentPadding = contentPadding.bleedingUnderVerticalBar(),
         ) {
             item { heroSlot() }
             rows.forEach { row ->

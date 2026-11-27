@@ -30,6 +30,7 @@ fun TwoRowTopAppBar(
             title = title,
             navigationIcon = navigationIcon,
             actions = actions,
+            windowInsets = topBarWindowInsets(),
         )
 
         TopAppBar(
@@ -41,7 +42,7 @@ fun TwoRowTopAppBar(
                     secondRow()
                 }
             },
-            windowInsets = WindowInsets(),
+            windowInsets = topBarWindowInsets(WindowInsets()),
         )
     }
 }

@@ -74,6 +74,7 @@ import io.music_assistant.client.ui.compose.common.UnsupportedInstallCard
 import io.music_assistant.client.ui.compose.common.clearFocusOnScroll
 import io.music_assistant.client.ui.compose.common.toDisplayString
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import io.music_assistant.client.ui.compose.settings.sections.AboutSettingsSection
 import io.music_assistant.client.ui.compose.settings.sections.CarSettingsSection
 import io.music_assistant.client.ui.compose.settings.sections.ConnectionSettingsSection
@@ -169,6 +170,7 @@ fun SettingsScreen(goHome: () -> Unit) {
     TopBarLayout(
         topBar = {
             TopAppBar(
+                windowInsets = topBarWindowInsets(),
                 title = { Text(stringResource(Res.string.nav_settings)) },
                 actions = {
                     ThemeChooser(

@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,24 +32,48 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.glassBackground
+import io.music_assistant.client.ui.utils.glassSource
 
+/**
+ * The player bar. Beside a vertical bar area (iPhone Duo) the collapsed bar is a floating glass capsule that
+ * keeps clear of the strip, and the expanded player is a source of the glass of the vertical bar.
+ */
 @Composable
 fun FloatingBar(
     expanded: Boolean = false,
     onExpand: (Boolean) -> Unit = {},
     content: @Composable (expanded: Boolean, contentPadding: PaddingValues) -> Unit,
 ) {
-    val clip by animateDpAsState(if (expanded) 0.dp else 16.dp)
-    val padding by animateDpAsState(if (expanded) 0.dp else 8.dp)
-    val paddingValues = PaddingValues(padding)
+    val area = LocalDeviceChrome.current.verticalBarArea
+    val capsule = area != null && !expanded
+    val clip by animateDpAsState(
+        when {
+            expanded -> 0.dp
+            area != null -> CAPSULE_CORNER
+            else -> 16.dp
+        },
+    )
+    val padding by animateDpAsState(if (expanded || area != null) 0.dp else 8.dp)
+    val capsuleStart by animateDpAsState(if (capsule) CAPSULE_START + safeStartInset() else 0.dp)
+    val capsuleEnd by animateDpAsState(if (area != null && capsule) area.trailingInset + CAPSULE_STRIP_GAP else 0.dp)
+    val bottomInset = WindowInsets.systemBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+    val capsuleBottom by animateDpAsState(if (area != null && capsule) maxOf(area.bottom, bottomInset) else 0.dp)
+    val shape = RoundedCornerShape(clip)
 
     Surface(
         modifier = Modifier
             .testTag(FloatingBarSemantics.TAG)
-            .padding(paddingValues)
+            .padding(PaddingValues(padding))
+            .padding(start = capsuleStart, end = capsuleEnd, bottom = capsuleBottom)
+            // The vertical bar blurs the expanded player, which covers the page behind it.
+            .then(if (expanded) Modifier.glassSource() else Modifier)
             .fillMaxWidth()
             .let {
                 if (expanded) {
@@ -56,10 +82,11 @@ fun FloatingBar(
                     it.wrapContentHeight().clickable(interactionSource = null, indication = null) { onExpand(true) }
                 }
             },
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(clip),
+        color = if (capsule) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = shape,
     ) {
-        Column {
+        Column(modifier = if (capsule) Modifier.glassBackground(shape) else Modifier) {
             val contentPadding = if (expanded) {
                 val windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
                 windowInsets.asPaddingValues()
@@ -71,6 +98,16 @@ fun FloatingBar(
         }
     }
 }
+
+@Composable
+private fun safeStartInset(): Dp = WindowInsets.safeDrawing.only(WindowInsetsSides.Start)
+    .asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
+
+private val CAPSULE_CORNER = FloatingCapsule.Height / 2
+private val CAPSULE_START = 16.dp
+
+// Between the capsule and the strip of the vertical bar.
+private val CAPSULE_STRIP_GAP = 12.dp
 
 @Composable
 fun FloatingBarLayout(
@@ -91,11 +128,14 @@ fun FloatingBarLayout(
                 val floatingBarHeightDp = floatingBarPlaceable.height.toDp()
                 content(PaddingValues(bottom = floatingBarHeightDp))
 
-                FloatingBarShadow(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .height(floatingBarHeightDp),
-                )
+                // The glass capsule needs no scrim.
+                if (LocalDeviceChrome.current.verticalBarArea == null) {
+                    FloatingBarShadow(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .height(floatingBarHeightDp),
+                    )
+                }
             }
         }
         val contentPlaceable = contentSubcompose.first().measure(looseConstraints)
@@ -123,6 +163,24 @@ private fun FloatingBarShadow(modifier: Modifier) {
                 ),
             ),
     )
+}
+
+/**
+ * The proportions of the glass capsule beside a vertical bar, all derived from its [Height]: the artwork is 65% of
+ * it, the vertical inset 17.5%, and the inset at the ends twice that, because a square needs more room inside a
+ * semicircular end. The artwork keeps the 8 dp corners of `MediaArtwork`.
+ */
+internal object FloatingCapsule {
+    val Height = 72.dp
+    val ArtworkSize = Height * 0.65f
+    val VerticalInset = Height * 0.175f
+    val EndInset = VerticalInset * 2
+
+    // Between the artwork and the text.
+    val ArtworkTextGap = 12.dp
+
+    // The trailing button has an empty margin of its own, which counts toward the inset.
+    val TrailingButtonMargin = 12.dp
 }
 
 object FloatingBarSemantics {

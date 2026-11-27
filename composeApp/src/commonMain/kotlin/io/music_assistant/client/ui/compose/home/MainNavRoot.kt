@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
@@ -71,14 +72,11 @@ import io.music_assistant.client.nav.BackHandler
 import io.music_assistant.client.nav.MultiBackStack
 import io.music_assistant.client.nav.NavigationItem
 import io.music_assistant.client.nav.NoSequentialDuplicatesBackstackAdder
-import io.music_assistant.client.nav.PlaybackItem
 import io.music_assistant.client.nav.ScreenState
 import io.music_assistant.client.nav.Section
 import io.music_assistant.client.nav.createNavigationItem
 import io.music_assistant.client.ui.compose.common.ToastDuration
 import io.music_assistant.client.ui.compose.common.ToastHost
-import io.music_assistant.client.ui.compose.common.action.PlayerAction
-import io.music_assistant.client.ui.compose.common.icons.SkipForwardIcon
 import io.music_assistant.client.ui.compose.common.providers.providerIconFetcher
 import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
@@ -90,12 +88,10 @@ import io.music_assistant.client.ui.compose.home.players.RemoteVolumeOverlay
 import io.music_assistant.client.ui.compose.home.players.SelectPlayerSheet
 import io.music_assistant.client.ui.compose.home.players.contentDescription
 import io.music_assistant.client.ui.compose.home.players.iconRes
-import io.music_assistant.client.ui.compose.home.players.mainTransport
 import io.music_assistant.client.ui.compose.home.players.overflowLabel
 import io.music_assistant.client.ui.compose.home.players.rememberHideUnavailablePlayers
 import io.music_assistant.client.ui.compose.home.players.rememberToggleHideUnavailablePlayers
 import io.music_assistant.client.ui.compose.home.players.statusDotColor
-import io.music_assistant.client.ui.compose.home.players.transportState
 import io.music_assistant.client.ui.compose.item.ItemDetailsScreen
 import io.music_assistant.client.ui.compose.item.ItemDetailsViewModel
 import io.music_assistant.client.ui.compose.item.ItemListScreen
@@ -119,7 +115,9 @@ import io.music_assistant.client.ui.compose.search.GlobalSearchRequest
 import io.music_assistant.client.ui.compose.search.SearchScreen
 import io.music_assistant.client.ui.compose.search.SearchScreenState
 import io.music_assistant.client.ui.compose.search.SearchViewModel
+import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.WindowClass
+import io.music_assistant.client.ui.utils.glassSource
 import io.music_assistant.client.utils.DataConnectionState
 import io.music_assistant.client.utils.SessionState
 import kotlinx.coroutines.delay
@@ -132,7 +130,6 @@ import musicassistantclient.composeapp.generated.resources.app_name
 import musicassistantclient.composeapp.generated.resources.cd_more
 import musicassistantclient.composeapp.generated.resources.deep_link_no_player_selected
 import musicassistantclient.composeapp.generated.resources.deep_link_player_not_found
-import musicassistantclient.composeapp.generated.resources.media_action_next
 import musicassistantclient.composeapp.generated.resources.nav_discover
 import musicassistantclient.composeapp.generated.resources.nav_explore
 import musicassistantclient.composeapp.generated.resources.nav_library
@@ -232,8 +229,8 @@ fun MainNavigationRoot(
     val connectionState by homeScreenViewModel.connectionState.collectAsStateWithLifecycle()
     val pendingDeepLink by deepLinkBus.pending.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    // The wide layout shows the sidebar as a rail and has no drawer to open.
-    val isWide by rememberUpdatedState(WindowClass.isWide())
+    // The wide layout shows the sidebar as a rail and has no drawer to open, except beside a vertical bar.
+    val hasRail by rememberUpdatedState(WindowClass.isWide() && LocalDeviceChrome.current.verticalBarArea == null)
     LaunchedEffect(pendingDeepLink, connectionState) {
         val dest = pendingDeepLink ?: return@LaunchedEffect
         val authenticated = (connectionState as? SessionState.Connected)
@@ -253,7 +250,7 @@ fun MainNavigationRoot(
                 dest.mediaType?.let { multiBackStack.add(MainNav.LibraryList(it)) }
                     ?: run {
                         playerExpanded = false
-                        if (!isWide) drawerState.open()
+                        if (!hasRail) drawerState.open()
                     }
             }
 
@@ -448,44 +445,23 @@ fun MainNavigationRoot(
             }
         }
 
-        val playingPlayer = (playersState as? HomeScreenViewModel.PlayersState.Data)?.selectedPlayer
-            ?.takeIf { it.player.currentMedia != null }
-        val chapterProgressEnabled by homeScreenViewModel.chapterProgressEnabled.collectAsStateWithLifecycle()
-        val playbackItems = playingPlayer?.let { player ->
-            // The same rules as the buttons in the player: Stop for streams that cannot pause,
-            // dimmed buttons when the queue cannot play or skip, and a cancel while play is pending.
-            val transport = player.transportState(chapterProgressEnabled)
-            val main = player.mainTransport()
-            listOf(
-                PlaybackItem(
-                    enabled = main.enabled,
-                    onClick = { homeScreenViewModel.playerAction(player, main.action) },
-                    icon = main.button.icon,
-                    label = stringResource(main.button.label),
-                ),
-                PlaybackItem(
-                    enabled = transport.playerEnabled && transport.skipForwardEnabled,
-                    onClick = { homeScreenViewModel.playerAction(player, PlayerAction.Next) },
-                    icon = SkipForwardIcon,
-                    label = stringResource(Res.string.media_action_next),
-                ),
-            )
-        }.orEmpty()
-
         AdaptiveNavigationBarLayout(
             appName = stringResource(Res.string.app_name),
             sections = navigationItems,
-            // The full player has its own transport and player chip, so the bar keeps to navigation.
+            // The full player has its own player chip, so the bar keeps to navigation. Playback is on the
+            // floating player.
             trailingItem = playSelectionItem.takeUnless { playerExpanded },
-            playbackItems = if (playerExpanded) emptyList() else playbackItems,
             showNavigation = !playerExpanded,
             drawerState = drawerState,
             menuLabel = stringResource(Res.string.nav_menu),
             moreLabel = stringResource(Res.string.cd_more),
             onEdited = libraryCategoriesViewModel::onSidebarEdited,
             content = { scaffoldContentPadding, drawerOpen ->
+                // Beside a vertical bar the content runs under its strip, and the floating player keeps clear of
+                // it on its own, so the scaffold padding goes to the screens instead of the whole layout.
+                val underVerticalBar = LocalDeviceChrome.current.verticalBarArea != null
                 FloatingBarLayout(
-                    modifier = Modifier.padding(scaffoldContentPadding),
+                    modifier = if (underVerticalBar) Modifier else Modifier.padding(scaffoldContentPadding),
                     floatingBar = {
                         // The bar is bottom-anchored, so shrinking towards its top slides it down
                         // while the content padding follows the animated height.
@@ -508,6 +484,7 @@ fun MainNavigationRoot(
                                         queueDjViewModel = queueDjViewModel,
                                         expanded = expanded,
                                         onClose = { playerExpanded = false },
+                                        onExpand = { playerExpanded = true },
                                         contentPadding = contentPadding,
                                         toastState = toastState,
                                         navigateToItem = { item ->
@@ -532,7 +509,7 @@ fun MainNavigationRoot(
                     }
 
                     val entryProvider = mainNavEntryProvider(
-                        floatingBarContentPadding,
+                        if (underVerticalBar) floatingBarContentPadding + scaffoldContentPadding else floatingBarContentPadding,
                         multiBackStack,
                         homeScreenViewModel,
                         actionsViewModel,
@@ -546,6 +523,8 @@ fun MainNavigationRoot(
                     ConditionalBackNavDisplay(
                         modifier = Modifier
                             .fillMaxSize()
+                            // The glass of the vertical bar and of the floating player blurs the screens.
+                            .glassSource()
                             .background(MaterialTheme.colorScheme.background),
                         entries = rememberDecoratedNavEntries(
                             entryDecorators = listOf(

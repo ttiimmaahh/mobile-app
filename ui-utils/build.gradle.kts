@@ -33,7 +33,11 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
+                implementation(libs.compose.foundation)
                 implementation(libs.compose.ui)
+                implementation(libs.material)
+                implementation(libs.haze)
+                implementation(libs.haze.blur)
                 implementation(libs.androidx.navigation3.material3.adaptive)
             }
         }

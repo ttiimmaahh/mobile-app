@@ -29,6 +29,7 @@ import io.music_assistant.client.ui.compose.common.items.ProvideClickActions
 import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.common_back
 import musicassistantclient.composeapp.generated.resources.library_empty
@@ -61,6 +62,7 @@ fun BrowseScreen(
     TopBarLayout(
         topBar = {
             TopAppBar(
+                windowInsets = topBarWindowInsets(),
                 title = { Text(title ?: stringResource(Res.string.nav_browse)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

@@ -69,6 +69,7 @@ import io.music_assistant.client.ui.compose.common.toDisplayString
 import io.music_assistant.client.ui.compose.grid.GridItem
 import io.music_assistant.client.ui.compose.grid.gridItemMinSize
 import io.music_assistant.client.ui.compose.item.ItemList
+import io.music_assistant.client.ui.utils.verticalBarTrailingInset
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_view_all
 import musicassistantclient.composeapp.generated.resources.cd_view_all
@@ -321,7 +322,10 @@ fun CategoryRow(
     BoxWithConstraints {
         // A column is a fraction of the row viewport (the width inside the content padding), with a cap.
         // fillParentMaxWidth ignores the incoming constraints, so the cap needs one explicit width.
-        val stackedColumnWidth = min((maxWidth - ROW_PADDING * 2) * STACKED_COLUMN_FRACTION, STACKED_COLUMN_MAX_WIDTH)
+        val stackedColumnWidth = min(
+            (maxWidth - ROW_PADDING * 2 - verticalBarTrailingInset()) * STACKED_COLUMN_FRACTION,
+            STACKED_COLUMN_MAX_WIDTH,
+        )
         RowWithTitle(
             modifier = modifier,
             title = {
@@ -380,11 +384,13 @@ private fun RowWithTitle(
     row: LazyListScope.() -> Unit,
 ) {
     Column(modifier) {
+        // The header stays clear of the strip of a vertical bar, and the cards scroll under it.
+        val stripInset = verticalBarTrailingInset()
         Row(
             modifier = Modifier
                 .height(56.dp)
                 .fillMaxWidth()
-                .padding(start = 16.dp),
+                .padding(start = 16.dp, end = stripInset),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -402,7 +408,7 @@ private fun RowWithTitle(
         val rowListState = rememberLazyListState()
         LazyRow(
             state = rowListState,
-            contentPadding = PaddingValues(horizontal = ROW_PADDING),
+            contentPadding = PaddingValues(start = ROW_PADDING, end = ROW_PADDING + stripInset),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             row()

@@ -51,6 +51,8 @@ import musicassistantclient.composeapp.generated.resources.action_stop
 import musicassistantclient.composeapp.generated.resources.cd_shuffle_off
 import musicassistantclient.composeapp.generated.resources.cd_shuffle_on
 import musicassistantclient.composeapp.generated.resources.cd_shuffle_smart
+import musicassistantclient.composeapp.generated.resources.media_action_next
+import musicassistantclient.composeapp.generated.resources.media_action_previous
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -128,6 +130,7 @@ fun PlayerControls(
                 tint = tint,
                 size = smallButtonSize,
                 enabled = playerEnabled && transport.skipBackEnabled,
+                contentDescription = stringResource(Res.string.media_action_previous),
             ) { playerAction(playerData, PlayerAction.Previous) }
         }
 
@@ -172,6 +175,7 @@ fun PlayerControls(
                 tint = tint,
                 size = smallButtonSize,
                 enabled = playerEnabled && skipForwardEnabled,
+                contentDescription = stringResource(Res.string.media_action_next),
             ) { playerAction(playerData, PlayerAction.Next) }
         }
 
