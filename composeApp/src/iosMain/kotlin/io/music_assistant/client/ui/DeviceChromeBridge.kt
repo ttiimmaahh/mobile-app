@@ -9,8 +9,11 @@ import io.music_assistant.client.ui.utils.DeviceChrome
 import io.music_assistant.client.ui.utils.FoldRegion
 import io.music_assistant.client.ui.utils.VerticalBarArea
 
-/** Lets Swift report the geometry it reads from UIKit. Values are in points. */
-object DeviceChromeBridge {
+/**
+ * Lets Swift report the geometry it reads from UIKit. Values are in points. Each window scene has its own
+ * instance, so what one scene reports (also its tent state) never reaches the Compose host of another scene.
+ */
+class DeviceChromeBridge {
     /** The last reported geometry. `MainViewController` gives it to `App`. */
     var deviceChrome by mutableStateOf(DeviceChrome.None)
         private set

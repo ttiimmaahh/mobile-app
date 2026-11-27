@@ -58,9 +58,101 @@ enum TentMode {
     }
 }
 
-/// The tent state that the window probe decided. The scene delegate reads it for the orientation mask.
+/// What the hinge probe of one window knows, and the rules for following it. It has no UIKit, so a test
+/// drives it with a clock. The probe asks `evaluate` after each reading and each timer, and follows its
+/// answer. A change must hold for `TentMode.settleSeconds` before the tracker commits it.
+struct TentTracker {
+    struct Reading: Equatable {
+        let onOuterDisplay: Bool
+        let hingeAngle: CGFloat?
+        let hingeFullyOpen: Bool
+    }
+
+    enum Step: Equatable {
+        /// Nothing to do, and no timer is needed.
+        case idle
+        /// A change waits to settle. Ask again at this time.
+        case settling(until: TimeInterval)
+        /// The new tent state, which the probe now publishes.
+        case commit(Bool)
+    }
+
+    private(set) var isTent = false
+    private(set) var isForeground = true
+    /// True from the moment the scene comes back to the foreground until the probe gets a new hinge reading,
+    /// because the device can fold in the background and the last reading can be old.
+    private(set) var awaitsFreshHinge = false
+    private var pending: (value: Bool, since: TimeInterval)?
+
+    mutating func evaluate(_ reading: Reading, now: TimeInterval) -> Step {
+        guard isForeground, !awaitsFreshHinge else {
+            pending = nil
+            return .idle
+        }
+        let wanted = TentMode.isTent(
+            wasTent: isTent,
+            onOuterDisplay: reading.onOuterDisplay,
+            hingeAngle: reading.hingeAngle,
+            hingeFullyOpen: reading.hingeFullyOpen
+        )
+        guard wanted != isTent else {
+            pending = nil
+            return .idle
+        }
+        // A reading that flips back drops the wait; a new change starts a new wait.
+        if let pending, pending.value == wanted {
+            if now - pending.since >= TentMode.settleSeconds {
+                self.pending = nil
+                isTent = wanted
+                return .commit(wanted)
+            }
+            return .settling(until: pending.since + TentMode.settleSeconds)
+        }
+        pending = (wanted, now)
+        return .settling(until: now + TentMode.settleSeconds)
+    }
+
+    /// A background scene does not commit. The wait is dropped, and the state stays as it was, so the
+    /// tent session continues when the same fold is still there.
+    mutating func didEnterBackground() {
+        isForeground = false
+        awaitsFreshHinge = false
+        pending = nil
+    }
+
+    mutating func willEnterForeground() {
+        isForeground = true
+        awaitsFreshHinge = true
+        pending = nil
+    }
+
+    mutating func hingeUpdated() {
+        awaitsFreshHinge = false
+    }
+
+    /// The window is gone. Returns true if the tent state changed.
+    mutating func reset() -> Bool {
+        let changed = isTent
+        self = TentTracker()
+        return changed
+    }
+}
+
+/// The tent state of each window scene, which the scene delegate reads for the orientation mask. The key is
+/// the session id of the scene, so one scene never reads or clears the state of another.
 @MainActor
-final class TentState {
-    static let shared = TentState()
-    var isTent = false
+enum TentState {
+    private static var byScene: [String: Bool] = [:]
+
+    static func isTent(in scene: UIScene) -> Bool {
+        byScene[scene.session.persistentIdentifier] ?? false
+    }
+
+    static func set(_ value: Bool, in scene: UIScene) {
+        byScene[scene.session.persistentIdentifier] = value ? true : nil
+    }
+
+    static func clear(_ scene: UIScene) {
+        byScene[scene.session.persistentIdentifier] = nil
+    }
 }

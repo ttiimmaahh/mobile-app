@@ -83,12 +83,12 @@ import io.music_assistant.client.ui.compose.common.providers.providerIconFetcher
 import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.home.players.DspSettingsViewModel
+import io.music_assistant.client.ui.compose.home.players.LocalTentOverlayVisible
 import io.music_assistant.client.ui.compose.home.players.PlayerSheetStart
 import io.music_assistant.client.ui.compose.home.players.PlayersPager
 import io.music_assistant.client.ui.compose.home.players.QueueDjViewModel
 import io.music_assistant.client.ui.compose.home.players.RemoteVolumeOverlay
 import io.music_assistant.client.ui.compose.home.players.SelectPlayerSheet
-import io.music_assistant.client.ui.compose.home.players.TentNowPlaying
 import io.music_assistant.client.ui.compose.home.players.contentDescription
 import io.music_assistant.client.ui.compose.home.players.iconRes
 import io.music_assistant.client.ui.compose.home.players.mainTransport
@@ -120,7 +120,6 @@ import io.music_assistant.client.ui.compose.search.GlobalSearchRequest
 import io.music_assistant.client.ui.compose.search.SearchScreen
 import io.music_assistant.client.ui.compose.search.SearchScreenState
 import io.music_assistant.client.ui.compose.search.SearchViewModel
-import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.utils.DataConnectionState
 import io.music_assistant.client.utils.SessionState
@@ -529,7 +528,9 @@ fun MainNavigationRoot(
                         }
                     },
                 ) { floatingBarContentPadding ->
-                    BackHandler(playerExpanded) {
+                    // Tent Now Playing covers the app and takes Back, so nothing under it handles it.
+                    val tentOverlayVisible = LocalTentOverlayVisible.current
+                    BackHandler(playerExpanded && !tentOverlayVisible) {
                         playerExpanded = !playerExpanded
                     }
 
@@ -567,7 +568,7 @@ fun MainNavigationRoot(
                         onBack = {
                             multiBackStack.removeLastOrNull()
                         },
-                        backEnabled = !playerExpanded && !drawerOpen,
+                        backEnabled = !playerExpanded && !drawerOpen && !tentOverlayVisible,
                     )
                 }
             },
@@ -578,17 +579,6 @@ fun MainNavigationRoot(
                 data?.allPlayerData?.firstOrNull { it.playerId == id }?.player
             },
         )
-        // Over the app, not in its navigation, so closing it leaves every screen as it was.
-        if (LocalDeviceChrome.current.tent) {
-            TentNowPlaying(
-                state = playersState,
-                homeScreenViewModel = homeScreenViewModel,
-                actionsViewModel = playerActionsViewModel,
-                dspSettingsViewModel = dspSettingsViewModel,
-                providerViewModel = providerViewModel,
-                onSelectPlayer = { playerSheet = PlayerSheetStart.Players },
-            )
-        }
         ToastHost(toastState = toastState)
     }
 }

@@ -81,17 +81,17 @@ final class TentModeTests: XCTestCase {
     }
 
     func testTheEnterThresholdIsInclusive() {
-        XCTAssertFalse(tent(angle: TentMode.enterAngle - 0.01))
-        XCTAssertTrue(tent(angle: TentMode.enterAngle))
+        XCTAssertFalse(tent(angle: 0.349))
+        XCTAssertTrue(tent(angle: 0.35))
     }
 
     func testATentLeavesOnlyBelowTheLowerThreshold() {
         // Jitter between the two thresholds keeps the state that it has.
-        let between = (TentMode.enterAngle + TentMode.leaveAngle) / 2
+        let between = 0.30
         XCTAssertFalse(tent(wasTent: false, angle: between))
         XCTAssertTrue(tent(wasTent: true, angle: between))
-        XCTAssertTrue(tent(wasTent: true, angle: TentMode.leaveAngle))
-        XCTAssertFalse(tent(wasTent: true, angle: TentMode.leaveAngle - 0.01))
+        XCTAssertTrue(tent(wasTent: true, angle: 0.25))
+        XCTAssertFalse(tent(wasTent: true, angle: 0.249))
     }
 
     func testAnUnknownHingeIsNotTentMode() {
@@ -114,5 +114,99 @@ final class TentModeTests: XCTestCase {
         XCTAssertTrue(TentMode.isOuterDisplay(screenSize: CGSize(width: 678, height: 466)))
         XCTAssertFalse(TentMode.isOuterDisplay(screenSize: CGSize(width: 951, height: 669)))
         XCTAssertFalse(TentMode.isOuterDisplay(screenSize: CGSize(width: 669, height: 951)))
+    }
+}
+
+/// The wait before a change counts (0.3 s), its cancellation, and the rules for a scene in the background.
+final class TentTrackerTests: XCTestCase {
+    private let tentReading = TentTracker.Reading(onOuterDisplay: true, hingeAngle: 0.8, hingeFullyOpen: false)
+    private let closedReading = TentTracker.Reading(onOuterDisplay: true, hingeAngle: 0.0, hingeFullyOpen: false)
+
+    func testAChangeCommitsOnlyAfterItHeldForTheWait() {
+        var tracker = TentTracker()
+
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.0), .settling(until: 10.3))
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.2), .settling(until: 10.3))
+        XCTAssertFalse(tracker.isTent)
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.3), .commit(true))
+        XCTAssertTrue(tracker.isTent)
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.4), .idle)
+    }
+
+    func testAReadingThatFlipsBackCancelsTheWaitAndTheNextChangeStartsANewOne() {
+        var tracker = TentTracker()
+
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.0), .settling(until: 10.3))
+        // The hinge jitters back to closed before the wait is over.
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 10.2), .idle)
+        // The change comes again. The wait starts from here, not from 10.0, so 10.3 does not commit.
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.25), .settling(until: 10.55))
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.3), .settling(until: 10.55))
+        XCTAssertFalse(tracker.isTent)
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.55), .commit(true))
+    }
+
+    func testLeavingTentModeWaitsToo() {
+        var tracker = TentTracker()
+        _ = tracker.evaluate(tentReading, now: 0.0)
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 0.3), .commit(true))
+
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 5.0), .settling(until: 5.3))
+        XCTAssertTrue(tracker.isTent)
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 5.5), .commit(false))
+    }
+
+    func testTheBackgroundDropsTheWaitAndCommitsNothing() {
+        var tracker = TentTracker()
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.0), .settling(until: 10.3))
+
+        tracker.didEnterBackground()
+
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 10.4), .idle)
+        XCTAssertFalse(tracker.isTent)
+    }
+
+    func testABackgroundSceneKeepsItsTentStateSoTheSameSessionContinues() {
+        var tracker = TentTracker()
+        _ = tracker.evaluate(tentReading, now: 0.0)
+        _ = tracker.evaluate(tentReading, now: 0.3)
+        XCTAssertTrue(tracker.isTent)
+
+        tracker.didEnterBackground()
+        // Nothing changes in the background, even if a reading says that the device is flat.
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 100.0), .idle)
+        XCTAssertTrue(tracker.isTent)
+
+        tracker.willEnterForeground()
+        tracker.hingeUpdated()
+        // The fold is still there, so there is no change and the state stays.
+        XCTAssertEqual(tracker.evaluate(tentReading, now: 101.0), .idle)
+        XCTAssertTrue(tracker.isTent)
+    }
+
+    func testTheForegroundWaitsForAFreshHingeReadingBeforeItCommits() {
+        var tracker = TentTracker()
+        _ = tracker.evaluate(tentReading, now: 0.0)
+        _ = tracker.evaluate(tentReading, now: 0.3)
+        tracker.didEnterBackground()
+        tracker.willEnterForeground()
+
+        // The old reading says closed, but it can be from before the fold: nothing happens yet.
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 50.0), .idle)
+        XCTAssertTrue(tracker.isTent)
+
+        tracker.hingeUpdated()
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 50.1), .settling(until: 50.4))
+        XCTAssertEqual(tracker.evaluate(closedReading, now: 50.5), .commit(false))
+    }
+
+    func testAWindowThatLeavesResetsTheState() {
+        var tracker = TentTracker()
+        _ = tracker.evaluate(tentReading, now: 0.0)
+        _ = tracker.evaluate(tentReading, now: 0.3)
+
+        XCTAssertTrue(tracker.reset())
+        XCTAssertFalse(tracker.isTent)
+        XCTAssertFalse(tracker.reset())
     }
 }

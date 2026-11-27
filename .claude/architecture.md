@@ -506,22 +506,38 @@ actual class PlatformFeature {
   value with `App(deviceChrome = …)` or `LocalDeviceChrome`.
   Tent mode: the phone stands on its long edges like a roof, partly folded, and the person looks at the outer
   display, which is then sideways. The hinge reports `closed` there, but its angle is about 0.8 rad (a closed phone
-  reads 0.0). `TentMode` (`iosApp/OrientationPolicy.swift`) decides from the hinge angle: the phone enters tent mode
-  at 0.35 rad or more and leaves it below 0.25 rad, only on the outer display (a screen with a short side under
-  600 pt, because the size class changes when the display is sideways) and never while the hinge is `fullyOpen`.
-  The probe follows a change after it holds for 0.3 s. Then it writes `DeviceChrome.tent`
-  (`DeviceChromeBridge.setTent`) and asks the system to read the orientation mask again. In tent mode
-  `OrientationPolicy.mask` allows all orientations, whatever the "allow landscape" setting says, and `PhoneSceneDelegate`
-  reads the state from `TentState`. Outside tent mode the old rules apply. While `DeviceChrome.tent` is true and the
-  selected player has media, `MainNavigationRoot` shows `TentNowPlaying` (`ui/compose/home/players/`) over the app,
-  after the Apple Music tent screen: a muted gradient of the artwork palette, the artwork on the left, and on the
-  right the title and subtitle, the favorite heart (the rules of the expanded player), the progress bar with the
-  quality badge, the transport buttons of `PlayerControls` and the volume slider. A bottom row has the lyrics
-  button (only when lyrics exist), the player picker (`SelectPlayerSheet`) and the queue (`Queue` in a sheet).
-  It uses the view models of the main screen, so it runs on the same paths as the expanded player. It is a layer
-  above the navigation, so it changes no screen state. The grabber at the top center closes it (tap or swipe down)
-  for the rest of the tent session. It comes back after the next tent session. It switches to a column layout if
-  the phone is upright while in tent mode. It has no "more" menu, because the player menu is private to the pager.
+  reads 0.0). `TentMode` and `TentTracker` (`iosApp/OrientationPolicy.swift`, no UIKit, unit tested with a clock)
+  decide from the hinge angle: the phone enters tent mode at 0.35 rad or more and leaves it below 0.25 rad, only
+  on the outer display and never while the hinge is `fullyOpen`. A screen with a short side under 600 pt is the
+  outer display (466 x 678 pt; the inner display is 951 x 669 pt). The size class does not work for this, because
+  the sideways outer display is 678 pt wide. This number comes from measurements on the Duo and the simulator, so
+  check it on other hardware. A change must hold for 0.3 s. A reading that flips back drops the wait. A scene in the
+  background commits nothing and drops the wait. When the scene returns, the probe starts a new hinge interaction
+  (it gets an update at once) and the tracker waits for that reading, for 1 s at most, before it commits. A fold
+  that stays the same changes nothing, so the tent session, and the close state of the screen, continue.
+  The state belongs to one window scene. Each `ContentView` has its own `DeviceChromeBridge` instance (all the
+  fields of `DeviceChrome` are per window now) and gives it to `MainViewController(bridge)` and to its probe. The
+  orientation side is `TentState`, keyed by the scene session id, which `PhoneSceneDelegate` reads and clears when
+  the scene disconnects. The probe asks the system to read the mask of its own scene again.
+  In tent mode `OrientationPolicy.mask` allows all orientations, whatever the "allow landscape" setting says.
+  Outside tent mode the old rules apply.
+
+  While `DeviceChrome.tent` is true, `TopLevelNavRoot` (above every top-level destination, one call site) shows
+  `TentNowPlaying` (`ui/compose/home/players/`) while the selected player has something to show
+  (`showsOnTentNowPlaying`: media, awake, and for a queue an active item, so an ended queue shows nothing).
+  The layout follows the Apple Music tent screen: a muted gradient of the artwork palette, the artwork on the
+  left, and on the right the title and subtitle, the favorite heart (the rules of the expanded player), the progress
+  bar with the quality badge, the transport buttons of `PlayerControls` and the volume slider. A bottom row has the
+  lyrics button (only when lyrics exist), the player picker (`SelectPlayerSheet`) and the queue (`Queue` in a
+  sheet, with the chapter seek of the expanded player). The picker and the queue sheet are part of the screen, so
+  they close with it. It uses the view models of the main screen (the same instances, by key), so it runs on the
+  same paths as the expanded player. While it shows, it takes Back (the navigation3 back handler, which also
+  serves the iOS edge swipe), `LocalTentOverlayVisible` turns off the back handling of the main navigation, the
+  app under it is hidden from accessibility and loses focus. The grabber at the top center closes it for the rest
+  of the tent session (tap or swipe down); the close state lives in `TopLevelNavRoot` and ends with tent mode.
+  It switches to a column layout if the phone is upright while in tent mode. It has no "more" menu, because the
+  player menu is private to the pager. The camera corner comes from `safeDrawing`, which the simulator fills; the
+  insets of the real device's camera in landscape are not verified.
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom
