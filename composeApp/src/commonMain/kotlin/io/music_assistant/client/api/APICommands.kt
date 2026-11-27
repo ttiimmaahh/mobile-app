@@ -120,6 +120,9 @@ object APICommands {
     const val MUSIC_SEARCH = "music/search"
     const val MUSIC_RECOMMENDATIONS = "music/recommendations"
 
+    // The items played last, as the recently played row of the web frontend. Exists on newer servers only.
+    const val MUSIC_RECENTLY_PLAYED_ITEMS = "music/recently_played_items"
+
     // Contents of a single recommendation row. Exists on servers (2.10+) whose
     // MUSIC_RECOMMENDATIONS response returns rows without embedded items
     const val MUSIC_RECOMMENDATIONS_ITEMS = "music/recommendations/items"

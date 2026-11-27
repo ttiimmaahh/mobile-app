@@ -111,6 +111,9 @@ iosApp/Widgets/                                        # Now Playing widgets, ap
                                                        #   widget App Intents (shared), WidgetSnapshotWriter, command handler. The widget view is
                                                        #   `LiveActivityExtension/NowPlayingWidget.swift`. Needs `MA_WIDGETS = YES`.
 
+iosApp/AppIntents/                                     # App Intents for Shortcuts, Spotlight, the Action button and Siri phrases: intents, entities,
+                                                       #   App Shortcuts, backend seam (`AppIntentBackend`, shared with the tests) and its Kotlin implementation
+
 composeApp/src/iosMain/
 └── kotlin/.../di/KmpHelper.kt                         # iOS bridge (audiobooks, radio, search, artwork, deep links)
 ```

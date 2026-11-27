@@ -20,10 +20,25 @@ import io.music_assistant.client.data.NowPlayingModes
 import io.music_assistant.client.data.NowPlayingTrack
 import io.music_assistant.client.data.NowPlayingTransport
 import io.music_assistant.client.data.executeLocalPlayerDispatch
+import io.music_assistant.client.data.intents.APP_INTENT_SUGGESTIONS_PER_SOURCE
+import io.music_assistant.client.data.intents.AppIntentMedia
+import io.music_assistant.client.data.intents.AppIntentOutcome
+import io.music_assistant.client.data.intents.AppIntentPlayChoice
+import io.music_assistant.client.data.intents.AppIntentSpeaker
+import io.music_assistant.client.data.intents.AppIntentTarget
+import io.music_assistant.client.data.intents.appIntentPlayRequest
+import io.music_assistant.client.data.intents.appIntentSuggestions
+import io.music_assistant.client.data.intents.appIntentVolumeSet
+import io.music_assistant.client.data.intents.appIntentVolumeStep
+import io.music_assistant.client.data.intents.fetchRecentlyPlayedForIntents
+import io.music_assistant.client.data.intents.resolveAppIntentTarget
+import io.music_assistant.client.data.intents.toAppIntentMedia
+import io.music_assistant.client.data.intents.toAppIntentSpeakers
 import io.music_assistant.client.data.liveactivity.LiveActivityCommand
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
 import io.music_assistant.client.data.liveactivity.WidgetCommand
+import io.music_assistant.client.data.liveactivity.isSignedOut
 import io.music_assistant.client.data.liveactivity.widgetPlayerAction
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
@@ -82,10 +97,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -102,6 +121,12 @@ fun interface Cancellable { fun cancel() }
 
 /** CarPlay round-trip budget before a fetch surfaces a disconnected affordance. */
 private const val FETCH_TIMEOUT_MS = 5_000L
+
+/** One budget for an App Intent: the session, the player list and the request. */
+private const val APP_INTENT_TIMEOUT_MS = 15_000L
+
+/** Budget of an App Intent lookup (suggestions, search, a saved entity): the picker must not hang. */
+private const val APP_INTENT_LOOKUP_TIMEOUT_MS = 10_000L
 
 /** One budget for a Live Activity button: the session, the player list and the request. */
 private const val LIVE_ACTIVITY_COMMAND_TIMEOUT_MS = 15_000L
@@ -399,11 +424,8 @@ object KmpHelper : KoinComponent {
         mainScope.launch {
             val taken = try {
                 withTimeoutOrNull(LIVE_ACTIVITY_COMMAND_TIMEOUT_MS) {
-                    serviceClient.requestCommandRecovery()
-                    serviceClient.isReadyForCommands.first { it }
-                    // `Data`, not `Stale`: after a reconnect the list is the server's again.
-                    val players = mainDataSource.playersData.first { it is DataState.Data }
-                    val target = (players as? DataState.Data)?.data?.byId(playerId)
+                    val players = awaitPlayers()
+                    val target = players.byId(playerId)
                         // The Live Activity shows a remote player. Never turn a tap into a local command.
                         ?.takeIf { (allowLocal || !it.isLocal) && it.player.isAvailable }
                     val action = target?.let(resolve)
@@ -424,6 +446,232 @@ object KmpHelper : KoinComponent {
                 false
             }
             completion(taken)
+        }
+    }
+
+    /**
+     * Wakes the command session and waits for it and for the player list. `Data`, not `Stale`:
+     * after a reconnect the list is the server's again. The caller bounds the wait.
+     */
+    private suspend fun awaitPlayers(): List<PlayerData> {
+        serviceClient.requestCommandRecovery()
+        serviceClient.isReadyForCommands.first { it }
+        return mainDataSource.playersData.mapNotNull { (it as? DataState.Data)?.data }.first()
+    }
+
+    // MARK: - App Intents (Shortcuts, Spotlight, Action button, Siri phrases)
+
+    /**
+     * Runs [block] on the fresh player list for an App Intent, in one [APP_INTENT_TIMEOUT_MS]
+     * budget that covers the session and the list. A user who signed out gets
+     * [AppIntentOutcome.NOT_SIGNED_IN] at once, and after a timeout. [completion] is always called.
+     */
+    private fun runAppIntent(
+        completion: (AppIntentOutcome) -> Unit,
+        block: suspend (List<PlayerData>) -> AppIntentOutcome,
+    ) {
+        mainScope.launch {
+            val outcome = if (serviceClient.sessionState.value.isSignedOut()) {
+                AppIntentOutcome.NOT_SIGNED_IN
+            } else {
+                try {
+                    withTimeoutOrNull(APP_INTENT_TIMEOUT_MS) { block(awaitPlayers()) }
+                        ?: if (serviceClient.sessionState.value.isSignedOut()) {
+                            AppIntentOutcome.NOT_SIGNED_IN
+                        } else {
+                            AppIntentOutcome.TIMEOUT
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.w(e) { "App Intent failed" }
+                    AppIntentOutcome.FAILED
+                }
+            }
+            completion(outcome)
+        }
+    }
+
+    /** The speaker of an intent, or the outcome that says why there is none. [playerId] null is the selected player. */
+    private suspend fun List<PlayerData>.intentTarget(
+        playerId: String?,
+        use: suspend (PlayerData) -> AppIntentOutcome,
+    ): AppIntentOutcome =
+        when (val target = resolveAppIntentTarget(playerId, mainDataSource.selectedPlayerId.value)) {
+            is AppIntentTarget.Found -> use(target.data)
+            is AppIntentTarget.Missing -> target.outcome
+        }
+
+    /** The id of the player that is selected in the app, the default speaker of an intent. */
+    fun selectedSpeakerId(): String? = mainDataSource.selectedPlayerId.value
+
+    /**
+     * The speakers that a Shortcut can name, for the suggestions and the lookups. Null if the
+     * list did not come in time or the user is signed out.
+     */
+    fun appIntentSpeakers(completion: (List<AppIntentSpeaker>?) -> Unit) {
+        mainScope.launch {
+            val speakers = if (serviceClient.sessionState.value.isSignedOut()) {
+                null
+            } else {
+                try {
+                    withTimeoutOrNull(APP_INTENT_LOOKUP_TIMEOUT_MS) { awaitPlayers().toAppIntentSpeakers() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.w(e) { "App Intent speakers failed" }
+                    null
+                }
+            }
+            completion(speakers)
+        }
+    }
+
+    /**
+     * Subscribe to the speakers that a Shortcut can name. Replays on subscribe and fires only when the
+     * list changes, so Swift can refresh the App Shortcut parameters.
+     */
+    fun observeAppIntentSpeakers(onChanged: (List<AppIntentSpeaker>) -> Unit): Cancellable {
+        val job = mainScope.launch {
+            mainDataSource.displayedPlayers
+                .map { it.toAppIntentSpeakers() }
+                .distinctUntilChanged()
+                .collect { onChanged(it) }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    /** Play, pause, next or previous on [playerId] (null: the selected player), like a widget button. */
+    fun appIntentPlaybackCommand(
+        playerId: String?,
+        command: WidgetCommand,
+        completion: (AppIntentOutcome) -> Unit,
+    ) = runAppIntent(completion) { players ->
+        players.intentTarget(playerId) { target ->
+            val action = widgetPlayerAction(target, command)
+            when {
+                action == null -> AppIntentOutcome.DONE
+                target.isLocal -> {
+                    mainDataSource.playerAction(target, action)
+                    AppIntentOutcome.DONE
+                }
+                mainDataSource.sendRemotePlayerAction(target, action) -> AppIntentOutcome.DONE
+                else -> AppIntentOutcome.FAILED
+            }
+        }
+    }
+
+    /**
+     * Plays the media [uri] on [playerId] (null: the selected player) through [PlayDispatcher], like the
+     * play deep link. Returns once the dispatcher has the request, because the server answers only after
+     * playback starts.
+     */
+    fun appIntentPlayMedia(
+        uri: String,
+        playerId: String?,
+        choice: AppIntentPlayChoice,
+        completion: (AppIntentOutcome) -> Unit,
+    ) = runAppIntent(completion) { players ->
+        players.intentTarget(playerId) { target ->
+            val request = appIntentPlayRequest(
+                queueOrPlayerId = target.queueOrPlayerId,
+                uri = uri,
+                choice = choice,
+                support = mainDataSource.playMediaSupport.value,
+            )
+            log.i { "App Intent: uri=$uri choice=$choice queue=${request.queueOrPlayerId}" }
+            playDispatcher.play(request)
+            // Like the play deep link: the app and the widgets follow the speaker that plays.
+            mainDataSource.selectPlayer(target.player)
+            AppIntentOutcome.DONE
+        }
+    }
+
+    /** Sets the volume of [playerId] (null: the selected player) to [level] percent, like the slider. */
+    fun appIntentSetVolume(playerId: String?, level: Int, completion: (AppIntentOutcome) -> Unit) =
+        sendIntentVolume(playerId, completion) { appIntentVolumeSet(it, level) }
+
+    /** Turns the volume of [playerId] up or down by [step] percent points, like the slider. */
+    fun appIntentChangeVolume(playerId: String?, up: Boolean, step: Int, completion: (AppIntentOutcome) -> Unit) =
+        sendIntentVolume(playerId, completion) { appIntentVolumeStep(it, up, step) }
+
+    private fun sendIntentVolume(
+        playerId: String?,
+        completion: (AppIntentOutcome) -> Unit,
+        action: (PlayerData) -> PlayerAction?,
+    ) = runAppIntent(completion) { players ->
+        players.intentTarget(playerId) { target ->
+            val volume = action(target)
+            when {
+                // The built-in player has no volume of its own: the device buttons set it.
+                volume == null || target.isLocal -> AppIntentOutcome.NOT_SUPPORTED
+                mainDataSource.sendRemotePlayerAction(target, volume) -> AppIntentOutcome.DONE
+                else -> AppIntentOutcome.FAILED
+            }
+        }
+    }
+
+    /** Makes [playerId] the selected player, so the app and the widgets follow it. */
+    fun appIntentSelectSpeaker(playerId: String, completion: (AppIntentOutcome) -> Unit) =
+        runAppIntent(completion) { players ->
+            players.intentTarget(playerId) { target ->
+                mainDataSource.selectPlayer(target.player)
+                AppIntentOutcome.DONE
+            }
+        }
+
+    /** Suggestions for the media picker: library playlists, then recently played. Null on a timeout. */
+    fun appIntentSuggestedMedia(completion: (List<AppIntentMedia>?) -> Unit) =
+        fetchIntentMedia(completion) {
+            coroutineScope {
+                val recent = async { mediaItemRepository.fetchRecentlyPlayedForIntents() }
+                val playlists = async {
+                    mediaItemRepository.fetchMediaItems(
+                        Request.Playlist.listLibrary(limit = APP_INTENT_SUGGESTIONS_PER_SOURCE * 2),
+                    ).getOrNull().orEmpty()
+                }
+                appIntentSuggestions(playlists.await(), recent.await())
+            }
+        }
+
+    /** The playable items that match [query] on the server, like the search of CarPlay and Siri. */
+    fun appIntentSearchMedia(query: String, completion: (List<AppIntentMedia>?) -> Unit) =
+        fetchIntentMedia(completion) {
+            searchLibraryItems(query).mapNotNull { it.toAppIntentMedia() }.distinctBy { it.uri }
+        }
+
+    /** The items for [uris], to turn the ids of a saved Shortcut back into entities. Items that are gone are left out. */
+    fun appIntentResolveMedia(uris: List<String>, completion: (List<AppIntentMedia>?) -> Unit) =
+        fetchIntentMedia(completion) {
+            coroutineScope {
+                uris.map { uri ->
+                    async { mediaItemRepository.fetchMediaItem(Request.Library.itemByUri(uri)).getOrNull() }
+                }.awaitAll().mapNotNull { it?.toAppIntentMedia() }
+            }
+        }
+
+    private fun fetchIntentMedia(
+        completion: (List<AppIntentMedia>?) -> Unit,
+        fetch: suspend () -> List<AppIntentMedia>,
+    ) {
+        mainScope.launch {
+            val items = if (serviceClient.sessionState.value.isSignedOut()) {
+                null
+            } else {
+                try {
+                    withTimeoutOrNull(APP_INTENT_LOOKUP_TIMEOUT_MS) {
+                        serviceClient.requestCommandRecovery()
+                        serviceClient.isReadyForCommands.first { it }
+                        withContext(Dispatchers.Default) { fetch() }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.w(e) { "App Intent media lookup failed" }
+                    null
+                }
+            }
+            completion(items)
         }
     }
 
@@ -592,33 +840,35 @@ object KmpHelper : KoinComponent {
     }
 
     fun search(query: String, completion: (List<AppMediaItem>?) -> Unit) {
-        launchFetch("search:$query", completion) {
-            val result = mediaItemRepository.search(
-                Request.Library.search(
-                    query = query,
-                    mediaTypes = listOf(
-                        MediaType.ARTIST,
-                        MediaType.ALBUM,
-                        MediaType.TRACK,
-                        MediaType.PLAYLIST,
-                        MediaType.AUDIOBOOK,
-                        MediaType.RADIO,
-                    ),
-                    limit = 10,
-                    libraryOnly = false,
+        launchFetch("search:$query", completion) { searchLibraryItems(query) }
+    }
+
+    private suspend fun searchLibraryItems(query: String): List<AppMediaItem> {
+        val result = mediaItemRepository.search(
+            Request.Library.search(
+                query = query,
+                mediaTypes = listOf(
+                    MediaType.ARTIST,
+                    MediaType.ALBUM,
+                    MediaType.TRACK,
+                    MediaType.PLAYLIST,
+                    MediaType.AUDIOBOOK,
+                    MediaType.RADIO,
                 ),
-            ).getOrNull()
-            buildList<AppMediaItem> {
-                result ?: return@buildList
-                addAll(result.artists)
-                addAll(result.albums)
-                addAll(result.tracks)
-                addAll(result.playlists)
-                addAll(result.podcasts)
-                addAll(result.audiobooks)
-                addAll(result.radios)
-                addAll(result.genres)
-            }
+                limit = 10,
+                libraryOnly = false,
+            ),
+        ).getOrNull()
+        return buildList {
+            result ?: return@buildList
+            addAll(result.artists)
+            addAll(result.albums)
+            addAll(result.tracks)
+            addAll(result.playlists)
+            addAll(result.podcasts)
+            addAll(result.audiobooks)
+            addAll(result.radios)
+            addAll(result.genres)
         }
     }
 
