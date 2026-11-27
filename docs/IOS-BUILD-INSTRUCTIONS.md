@@ -198,6 +198,19 @@ You can also give the values to `xcodebuild` as environment variables. Xcode.app
 
 For a device build, register the device in your Apple developer account. Your account must be able to sign for the bundle identifier.
 
+### The Live Activity extension
+
+The app embeds the app extension `LiveActivityExtension` (the Lock Screen and Dynamic Island view of a remote player). It is a separate bundle: `$(APP_BUNDLE_ID).LiveActivity`, for example `io.music-assistant.mobile-client.LiveActivity`. It has no capabilities and no entitlements, so a Debug or `Automatic` build needs nothing more. Xcode registers the second bundle identifier in your account by itself, and a personal team signs it.
+
+An official release with `Manual` signing needs one more profile. The maintainers do these steps one time:
+
+1. Register the App ID `io.music-assistant.mobile-client.LiveActivity` in the Apple developer account. Enable no capability.
+2. Create an App Store distribution profile for this App ID with the name "Music Assistant Live Activity App Store" (`MA_LA_SIGN_PROFILE_Manual` in `Config.xcconfig`).
+3. Add the profile as the repository secret `IOS_LIVE_ACTIVITY_PROFILE_BASE64` (`base64 -i profile.mobileprovision`), next to `IOS_PROVISIONING_PROFILE_BASE64`. `ios-release.yml` installs it together with the app profile.
+4. `iosApp/ExportOptions.plist` maps the extension bundle identifier to this profile. Change the entry if you use another bundle identifier or another profile name.
+
+The extension must have the same `CFBundleVersion` and `CFBundleShortVersionString` as the app. A build step of the extension takes both from the app, so the release flow still bumps `CFBundleVersion` in `iosApp/iosApp/Info.plist` only.
+
 ### Xcode Cloud
 
 `iosApp/ci_scripts/ci_post_clone.sh` runs after Xcode Cloud clones the repository. It does these steps:

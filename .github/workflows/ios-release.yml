@@ -100,6 +100,7 @@ jobs:
           CERT_B64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
           CERT_PASS: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          LA_PROFILE_B64: ${{ secrets.IOS_LIVE_ACTIVITY_PROFILE_BASE64 }}
           KC_PASS: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
         run: |
           set -euo pipefail
@@ -107,6 +108,8 @@ jobs:
           # Decode secrets into files
           echo "$CERT_B64" | base64 -d > /tmp/dist.p12
           echo "$PROFILE_B64" | base64 -d > /tmp/profile.mobileprovision
+          # The Live Activity extension is its own bundle with its own App Store profile.
+          echo "$LA_PROFILE_B64" | base64 -d > /tmp/profile-live-activity.mobileprovision
 
           # Create & unlock an ephemeral keychain. Put it at the front of the
           # user search list so xcodebuild/codesign find our identity before
@@ -138,6 +141,7 @@ jobs:
           # reads from here regardless of Xcode version.
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+          cp /tmp/profile-live-activity.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
 
           # Sanity check — we should see our Apple Distribution identity
           security find-identity -v -p codesigning "$KEYCHAIN"
@@ -285,5 +289,5 @@ jobs:
         if: always()
         run: |
           security delete-keychain /tmp/build.keychain-db 2>/dev/null || true
-          rm -f /tmp/dist.p12 /tmp/profile.mobileprovision
+          rm -f /tmp/dist.p12 /tmp/profile.mobileprovision /tmp/profile-live-activity.mobileprovision
           rm -rf ~/private_keys

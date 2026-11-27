@@ -52,7 +52,21 @@ data class LiveActivityContent(
     val canTogglePlayback: Boolean,
     val canSkipPrevious: Boolean,
     val canSkipNext: Boolean,
+    /**
+     * While paused: the time that is left until the activity ends, at delivery. The Swift side
+     * uses it as the stale date, because a suspended app cannot end the activity itself. Null
+     * while playing. Not part of [sameLiveActivity]: it runs down within one pause.
+     */
+    val pauseRemainingMs: Long? = null,
 )
+
+/**
+ * What the Swift side gets: [content], or null for "no activity". A null is only an answer if
+ * [isConfirmed]. Before the session and the player list are ready the content is null because
+ * nothing is known, and ending an activity then would be wrong (a button press can start this
+ * process in the background, and the session needs seconds to connect).
+ */
+data class LiveActivityUpdate(val content: LiveActivityContent?, val isConfirmed: Boolean)
 
 /** A button of the Live Activity. `KmpHelper.sendLiveActivityCommand` sends it to the player. */
 enum class LiveActivityCommand { TOGGLE_PLAYBACK, NEXT, PREVIOUS }
@@ -154,7 +168,11 @@ internal fun sameLiveActivity(old: AnchoredLiveActivity, new: AnchoredLiveActivi
     val oldContent = old.content
     val newContent = new.content
     if (oldContent == null || newContent == null) return oldContent == newContent
-    if (oldContent.copy(elapsedSec = null) != newContent.copy(elapsedSec = null)) return false
+    if (oldContent.copy(elapsedSec = null, pauseRemainingMs = null) !=
+        newContent.copy(elapsedSec = null, pauseRemainingMs = null)
+    ) {
+        return false
+    }
     val oldElapsed = oldContent.elapsedSec
     val newElapsed = newContent.elapsedSec
     if (oldElapsed == null || newElapsed == null) return oldElapsed == newElapsed
@@ -180,12 +198,15 @@ internal fun liveActivityFlow(
     var pausedPlayerId: String? = null
     var pausedSinceMs = 0L
 
-    fun anchored(data: PlayerData): Flow<AnchoredLiveActivity> {
+    fun anchored(data: PlayerData, isPaused: Boolean): Flow<AnchoredLiveActivity> {
         // A position anchor changes at a seek, a pause or a track change, not while playback goes on.
         val anchors = data.positionKey?.let { positionTracker.observeAnchor(it) } ?: flowOf(null)
         return anchors.map {
+            val content = buildLiveActivityContent(data, positionTracker, chapterProgressEnabled())
             AnchoredLiveActivity(
-                content = buildLiveActivityContent(data, positionTracker, chapterProgressEnabled()),
+                content = content?.takeIf { isPaused }
+                    ?.copy(pauseRemainingMs = LIVE_ACTIVITY_PAUSED_KEEP_MS - (nowMs() - pausedSinceMs))
+                    ?: content,
                 anchorMs = nowMs(),
             )
         }
@@ -201,7 +222,7 @@ internal fun liveActivityFlow(
 
             data.player.isPlaying -> {
                 pausedPlayerId = null
-                anchored(data)
+                anchored(data, isPaused = false)
             }
 
             else -> {
@@ -218,7 +239,7 @@ internal fun liveActivityFlow(
                         delay(remainingMs)
                         emit(true)
                     }
-                    combine(anchored(data), expired) { value, isExpired ->
+                    combine(anchored(data, isPaused = true), expired) { value, isExpired ->
                         if (isExpired) AnchoredLiveActivity(null, nowMs()) else value
                     }
                 }

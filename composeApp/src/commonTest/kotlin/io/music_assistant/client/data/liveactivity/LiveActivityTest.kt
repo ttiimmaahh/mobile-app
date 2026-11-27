@@ -274,6 +274,12 @@ class SameLiveActivityTest {
     }
 
     @Test
+    fun theRunningDownPauseTimeIsNotAChange() {
+        val paused = base.copy(isPlaying = false, pauseRemainingMs = 600_000)
+        assertTrue(sameLiveActivity(at(paused, 0), at(paused.copy(pauseRemainingMs = 480_000), 0)))
+    }
+
+    @Test
     fun aNewTitleIsANewValue() {
         assertFalse(sameLiveActivity(at(base, 0), at(base.copy(title = "Other"), 0)))
     }
@@ -356,13 +362,36 @@ class LiveActivityFlowTest {
 
     @Test
     fun unrelatedPlayerChangeDoesNotEmitAgain() = runTest {
-        val inputs = MutableStateFlow(input(remote()))
+        val first = remote()
+        val inputs = MutableStateFlow(input(first))
         val out = mutableListOf<LiveActivityContent?>()
         collectInto(this, inputs, out)
         val before = out.size
 
-        // Same content, a new PlayerData instance (for example a volume change upstream).
-        inputs.value = input(remote().copy(pendingPlay = false, playRequestPending = false))
+        // A real upstream change (the volume) that the activity does not show: the content is equal.
+        inputs.value = input(first.copy(player = first.player.copy(volumeLevel = 0.5f)))
         assertEquals(before, out.size)
+
+        // A change that it shows does emit.
+        inputs.value = input(first.copy(player = first.player.copy(name = "Kitchen")))
+        assertEquals(before + 1, out.size)
+        assertEquals("Kitchen", out.last()?.playerName)
+    }
+
+    @Test
+    fun pausedContentCarriesTheTimeLeftAndPlayingContentDoesNot() = runTest {
+        val inputs = MutableStateFlow(input(remote(playing = true)))
+        val out = mutableListOf<LiveActivityContent?>()
+        collectInto(this, inputs, out)
+        assertNull(out.last()?.pauseRemainingMs)
+
+        advanceTimeBy(60_000)
+        inputs.value = input(remote(playing = false))
+        assertEquals(LIVE_ACTIVITY_PAUSED_KEEP_MS, out.last()?.pauseRemainingMs)
+
+        // A later change inside the same pause reports what is left then.
+        advanceTimeBy(120_000)
+        inputs.value = input(remote(playing = false).let { it.copy(player = it.player.copy(name = "Kitchen")) })
+        assertEquals(LIVE_ACTIVITY_PAUSED_KEEP_MS - 120_000, out.last()?.pauseRemainingMs)
     }
 }
