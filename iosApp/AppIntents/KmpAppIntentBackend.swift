@@ -12,36 +12,38 @@ struct KmpAppIntentBackend: AppIntentBackend {
 
     // MARK: Lookups
 
-    func speakers() async -> [SpeakerEntity]? {
-        await withCheckedContinuation { continuation in
-            KmpHelper.shared.appIntentSpeakers { speakers in
-                continuation.resume(returning: speakers?.map(SpeakerEntity.init))
-            }
+    func speakers() async throws -> [SpeakerEntity] {
+        let (items, outcome): ([AppIntentSpeaker]?, AppIntentOutcome) = await withCheckedContinuation { continuation in
+            KmpHelper.shared.appIntentSpeakers { continuation.resume(returning: ($0, $1)) }
         }
+        return try Self.lookup(items?.map(SpeakerEntity.init), outcome)
     }
 
-    func suggestedMedia() async -> [MediaItemEntity]? {
-        await withCheckedContinuation { continuation in
-            KmpHelper.shared.appIntentSuggestedMedia { media in
-                continuation.resume(returning: media?.map(MediaItemEntity.init))
-            }
+    func suggestedMedia() async throws -> [MediaItemEntity] {
+        let (items, outcome): ([AppIntentMedia]?, AppIntentOutcome) = await withCheckedContinuation { continuation in
+            KmpHelper.shared.appIntentSuggestedMedia { continuation.resume(returning: ($0, $1)) }
         }
+        return try Self.lookup(items?.map(MediaItemEntity.init), outcome)
     }
 
-    func searchMedia(_ query: String) async -> [MediaItemEntity]? {
-        await withCheckedContinuation { continuation in
-            KmpHelper.shared.appIntentSearchMedia(query: query) { media in
-                continuation.resume(returning: media?.map(MediaItemEntity.init))
-            }
+    func searchMedia(_ query: String) async throws -> [MediaItemEntity] {
+        let (items, outcome): ([AppIntentMedia]?, AppIntentOutcome) = await withCheckedContinuation { continuation in
+            KmpHelper.shared.appIntentSearchMedia(query: query) { continuation.resume(returning: ($0, $1)) }
         }
+        return try Self.lookup(items?.map(MediaItemEntity.init), outcome)
     }
 
-    func media(for ids: [String]) async -> [MediaItemEntity]? {
-        await withCheckedContinuation { continuation in
-            KmpHelper.shared.appIntentResolveMedia(uris: ids) { media in
-                continuation.resume(returning: media?.map(MediaItemEntity.init))
-            }
+    func media(for ids: [String]) async throws -> [MediaItemEntity] {
+        let (items, outcome): ([AppIntentMedia]?, AppIntentOutcome) = await withCheckedContinuation { continuation in
+            KmpHelper.shared.appIntentResolveMedia(uris: ids) { continuation.resume(returning: ($0, $1)) }
         }
+        return try Self.lookup(items?.map(MediaItemEntity.init), outcome)
+    }
+
+    /// A lookup that timed out or failed gives an empty list. A user who has to sign in gets the error.
+    private static func lookup<T>(_ items: [T]?, _ outcome: AppIntentOutcome) throws -> [T] {
+        if outcome == .notSignedIn { throw IntentFailure.notSignedIn }
+        return items ?? []
     }
 
     // MARK: Commands

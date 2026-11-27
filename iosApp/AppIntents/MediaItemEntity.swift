@@ -68,18 +68,21 @@ struct MediaItemEntity: AppEntity, Equatable {
 }
 
 struct MediaItemQuery: EntityStringQuery {
+    /// The entities of saved ids. Each has the id that was saved, whatever uri the server found.
     func entities(for identifiers: [String]) async throws -> [MediaItemEntity] {
-        guard !identifiers.isEmpty else { return [] }
-        return await (try? AppIntentBackendRegistry.current())?.media(for: identifiers) ?? []
+        guard !identifiers.isEmpty, let backend = await AppIntentBackendRegistry.optional() else { return [] }
+        return try await backend.media(for: identifiers)
     }
 
     func entities(matching string: String) async throws -> [MediaItemEntity] {
         let text = string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return try await suggestedEntities() }
-        return await (try? AppIntentBackendRegistry.current())?.searchMedia(text) ?? []
+        guard let backend = await AppIntentBackendRegistry.optional() else { return [] }
+        return try await backend.searchMedia(text)
     }
 
     func suggestedEntities() async throws -> [MediaItemEntity] {
-        await (try? AppIntentBackendRegistry.current())?.suggestedMedia() ?? []
+        guard let backend = await AppIntentBackendRegistry.optional() else { return [] }
+        return try await backend.suggestedMedia()
     }
 }

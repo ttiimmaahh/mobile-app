@@ -1,5 +1,6 @@
 package io.music_assistant.client.data.intents
 
+import io.music_assistant.client.api.ConnectionInfo
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.PlayerDataFixtures
@@ -11,9 +12,17 @@ import io.music_assistant.client.data.model.client.testPlaylist
 import io.music_assistant.client.data.model.client.testPodcastEpisode
 import io.music_assistant.client.data.model.client.testTrack
 import io.music_assistant.client.data.model.server.PlayMediaSupport
+import io.music_assistant.client.data.model.server.ServerInfo
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
+import io.music_assistant.client.utils.AuthProcessState
+import io.music_assistant.client.utils.ConnectionData
+import io.music_assistant.client.utils.SavedToken
+import io.music_assistant.client.utils.SessionState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -72,26 +81,158 @@ class AppIntentTargetTest {
     private val players = listOf(speaker("a"), speaker("b"), speaker("gone", available = false))
 
     @Test
-    fun noSpeakerNamedUsesTheSelectedPlayer() {
+    fun noSpeakerNamedUsesTheChoiceOfTheUser() {
         assertEquals("b", (players.resolveAppIntentTarget(null, "b") as AppIntentTarget.Found).data.playerId)
     }
 
     @Test
-    fun aNamedSpeakerWinsOverTheSelection() {
+    fun theChoiceJustMadeWinsEvenIfItIsNotTheFirstPlayer() {
+        // Switch Speaker writes the choice synchronously; the next intent must read it, not the old one.
+        assertEquals("b", (players.resolveAppIntentTarget(null, "b") as AppIntentTarget.Found).data.playerId)
+        assertEquals("a", (players.resolveAppIntentTarget(null, "a") as AppIntentTarget.Found).data.playerId)
+    }
+
+    @Test
+    fun noChoiceFallsBackToTheFirstListedPlayerLikeTheApp() {
+        assertEquals("a", (players.resolveAppIntentTarget(null, null) as AppIntentTarget.Found).data.playerId)
+        assertEquals("a", (players.resolveAppIntentTarget(null, "not-listed") as AppIntentTarget.Found).data.playerId)
+    }
+
+    @Test
+    fun aNamedSpeakerWinsOverTheChoice() {
         assertEquals("a", (players.resolveAppIntentTarget("a", "b") as AppIntentTarget.Found).data.playerId)
     }
 
     @Test
-    fun noNameAndNoSelectionIsNoSpeaker() {
-        assertEquals(AppIntentTarget.Missing(AppIntentOutcome.NO_SPEAKER), players.resolveAppIntentTarget(null, null))
+    fun noPlayersAtAllIsNoSpeaker() {
+        assertEquals(
+            AppIntentTarget.Missing(AppIntentOutcome.NO_SPEAKER),
+            emptyList<PlayerData>().resolveAppIntentTarget(null, "a"),
+        )
     }
 
     @Test
-    fun anUnknownOrUnreachableSpeakerIsUnavailable() {
+    fun anUnknownOrUnreachableNamedSpeakerIsUnavailable() {
         val missing = AppIntentTarget.Missing(AppIntentOutcome.SPEAKER_UNAVAILABLE)
         assertEquals(missing, players.resolveAppIntentTarget("nope", "a"))
         assertEquals(missing, players.resolveAppIntentTarget("gone", "a"))
-        assertEquals(missing, players.resolveAppIntentTarget(null, "gone"))
+    }
+}
+
+class AppIntentPlayTargetTest {
+    private fun member(syncedTo: String? = null, activeGroup: String? = null): PlayerData {
+        val base = speaker("kitchen")
+        return base.copy(
+            player = base.player.copy(syncedTo = syncedTo, activeGroup = activeGroup, queueId = "leader-queue"),
+        )
+    }
+
+    private val standalone = speaker("solo")
+
+    @Test
+    fun aNamedMemberGetsItsOwnPlayerIdSoTheServerAppliesItsGroupRules() {
+        assertEquals("kitchen", appIntentPlayTarget(member(syncedTo = "leader"), speakerNamed = true))
+    }
+
+    @Test
+    fun aNamedStandalonePlayerAlsoGetsItsPlayerId() {
+        assertEquals("solo", appIntentPlayTarget(standalone, speakerNamed = true))
+    }
+
+    @Test
+    fun theDefaultSpeakerThatIsAMemberGetsItsPlayerIdNotTheLeadersQueue() {
+        assertEquals("kitchen", appIntentPlayTarget(member(syncedTo = "leader"), speakerNamed = false))
+        assertEquals("kitchen", appIntentPlayTarget(member(activeGroup = "group"), speakerNamed = false))
+    }
+
+    @Test
+    fun theDefaultSpeakerThatLeadsOrStandsAloneUsesItsQueueLikeTheApp() {
+        assertEquals(standalone.queueOrPlayerId, appIntentPlayTarget(standalone, speakerNamed = false))
+    }
+}
+
+class AppIntentResolveMediaTest {
+    @Test
+    fun theEntityKeepsTheRequestedIdWhenTheServerAnswersAnotherUri() = runTest {
+        val found = testTrack().copy(uri = "library://track/7", name = "Song")
+        val result = resolveAppIntentMedia(listOf("spotify://track/abc")) { found }
+        assertEquals(listOf("spotify://track/abc"), result.map { it.uri })
+        assertEquals("Song", result.single().name)
+    }
+
+    @Test
+    fun repeatedIdsAreLookedUpOnceAndTheOrderStays() = runTest {
+        val asked = mutableListOf<String>()
+        val result = resolveAppIntentMedia(listOf("u2", "u1", "u2", "u3")) { uri ->
+            asked += uri
+            testTrack().copy(uri = uri, name = uri)
+        }
+        assertEquals(listOf("u2", "u1", "u3"), asked)
+        assertEquals(listOf("u2", "u1", "u3"), result.map { it.uri })
+    }
+
+    @Test
+    fun anIdThatFindsNothingOrNothingPlayableIsLeftOut() = runTest {
+        val result = resolveAppIntentMedia(listOf("gone", "ok", "dead")) { uri ->
+            when (uri) {
+                "ok" -> testTrack()
+                "dead" -> testTrack(isPlayable = false)
+                else -> null
+            }
+        }
+        assertEquals(listOf("ok"), result.map { it.uri })
+    }
+
+    @Test
+    fun atMostThreeLookupsRunTogether() = runTest {
+        var running = 0
+        var peak = 0
+        resolveAppIntentMedia((1..10).map { "u$it" }) { uri ->
+            running++
+            peak = maxOf(peak, running)
+            delay(10)
+            running--
+            testTrack().copy(uri = uri)
+        }
+        assertEquals(3, peak)
+    }
+}
+
+class NeedsSignInTest {
+    /** A connected session whose login is at [auth]; null auth is a session that has no server info yet. */
+    private fun connected(auth: AuthProcessState?) = SessionState.Connected.Direct(
+        connectionInfo = ConnectionInfo(host = "h", port = 8095, isTls = false),
+        connectionData = ConnectionData(
+            serverInfo = auth?.let { ServerInfo(serverId = "test", schemaVersion = 100) },
+            authProcessState = auth ?: AuthProcessState.NotStarted,
+        ),
+    )
+
+    @Test
+    fun theSignedOutAndNoServerStatesNeedSignIn() {
+        assertTrue(SessionState.Disconnected.ByUser.needsSignIn())
+        assertTrue(SessionState.Disconnected.NoServerData.needsSignIn())
+    }
+
+    @Test
+    fun aSessionThatWaitsForALoginThatTheUserEndedNeedsSignIn() {
+        assertTrue(connected(AuthProcessState.LoggedOut).needsSignIn())
+    }
+
+    @Test
+    fun aRefusedLoginNeedsSignInButAFailureThatKeepsTheTokenDoesNot() {
+        assertTrue(connected(AuthProcessState.Failed("refused", SavedToken.CLEAR)).needsSignIn())
+        assertFalse(connected(AuthProcessState.Failed("network", SavedToken.KEEP_AND_RETRY)).needsSignIn())
+    }
+
+    @Test
+    fun statesThatWillRecoverDoNotNeedSignIn() {
+        assertFalse(SessionState.Disconnected.Initial.needsSignIn())
+        assertFalse(SessionState.Disconnected.Backgrounded.needsSignIn())
+        assertFalse(SessionState.Connecting.needsSignIn())
+        assertFalse(connected(AuthProcessState.InProgress).needsSignIn())
+        assertFalse(connected(AuthProcessState.NotStarted).needsSignIn())
+        assertFalse(connected(null).needsSignIn())
     }
 }
 

@@ -397,27 +397,51 @@ actual class PlatformFeature {
   has them too. They run in the app process, possibly one that started in the background, so
   `KmpAppIntentBackend.install()` runs from `iOSApp.init`. The intents are Play (Resume), Pause, Next track,
   Previous track, Play music (`PlayMediaIntent`), Set volume, Change volume and Switch speaker. An optional
-  speaker means the selected player, like the widgets. `AppIntentBackend` is the seam between the intents and
-  Kotlin, so the Swift tests give a fake. The Kotlin entries are `KmpHelper.appIntent...`. They share the wake, wait
-  and 15 s budget of `sendPlayerCommand` (`awaitPlayers`), and answer an `AppIntentOutcome` that Swift turns into an
-  `IntentFailure` message (not signed in, no speaker, speaker unavailable, no volume control, timeout). The rules are
-  in `data/intents/AppIntentSupport.kt`. Transport buttons use `widgetPlayerAction`, so they send what the fresh
-  state needs. Play music goes through `PlayDispatcher` with `appIntentPlayRequest`: "Play now" is `replace`,
-  and "Shuffle" is `replace` with `shuffle`, only for a container and only on a server with the flag
-  (`PlayMediaSupport`), else it is plain "Play now". Volume sends the slider command: `GroupVolumeSet` for a
-  player with bound children, else `VolumeSet`. The built-in player has no volume of its own, so its volume
-  intents answer "no volume control". `SpeakerEntity` lists the reachable players of the app list (the built-in
-  player included). `MediaItemEntity` has the media uri as id and no artwork. Its query suggests the first
-  10 library playlists, then the 10 items of `music/recently_played_items` (`Request.Library.recentlyPlayed`, the
-  command of the web frontend's recently played row, sent with `limit` only). Only playlists, albums, artists,
-  tracks, radios, podcasts and audiobooks are suggested. An error or a server without the command gives no
-  recent items and no failure, so the suggestions are the playlists. The query searches with the server search of
-  CarPlay and Siri, and resolves a saved uri with `music/item_by_uri`. After the dispatcher has accepted a Play music
-  request, the intent selects the target (`MainDataSource.selectPlayer`), like the play deep link, so the app and the
-  widgets follow the speaker. `AppShortcutsRefresher` calls
-  `updateAppShortcutParameters()` at launch, when the speakers change and when the app becomes active. The SiriKit
-  handler (`SiriIntentHandler`) is unchanged. It plays on the built-in player only, and the intents play on the
-  named or selected player.
+  speaker means the selected player, like the widgets. The default is read from the source of truth
+  (`MainDataSource.userSelectedPlayerId` and `resolveSelectedPlayerId` over the fresh list), not from the derived
+  `selectedPlayerId` flow, which lags: so an intent right after Switch Speaker, or on a cold start, sees the new
+  choice. `AppIntentBackend` is the seam between the intents and Kotlin, so the Swift tests give a fake. The Kotlin
+  entries are `KmpHelper.appIntent...`. They share the wake, wait and 15 s budget of `sendPlayerCommand`
+  (`awaitPlayers`), and answer an `AppIntentOutcome` that Swift turns into an `IntentFailure` message (not signed
+  in, no speaker, speaker unavailable, no volume control, timeout). The rules are in `data/intents/AppIntentSupport.kt`.
+  `needsSignIn` is the signed-out test of the intents: signed out, no server, `AwaitingAuth(LoggedOut)` and a refused
+  login (`Failed` with `SavedToken.CLEAR`). The intents then answer "not signed in" at once, and the speaker and
+  music pickers throw the same error and do not show an empty list.
+
+  `awaitPlayers` waits for a fresh list (`MainDataSource.awaitFreshPlayers`, `PlayersFreshness`). After a reconnect
+  the data source republishes the cached players as `Data` and fetches them again, so `Data` alone is not fresh. The
+  list is fresh when `players/all` and the queues of the current session answered, and the list builder published a
+  list from inputs that carried that mark. Each session change starts a new epoch, and the answer of an older fetch is
+  ignored. If the list is already fresh, there is no wait. The widget buttons and the Live Activity buttons use the
+  same helper (`sendPlayerCommand`).
+
+  Transport buttons use `widgetPlayerAction`, so they send what the fresh state needs. Play music goes through
+  `PlayDispatcher` with `appIntentPlayRequest`: "Play now" is `replace`, and "Shuffle" is `replace` with `shuffle`, only
+  for a container and only on a server with the flag (`PlayMediaSupport`), else it is plain "Play now". The request
+  goes to the player id of the speaker (`appIntentPlayTarget`) when the user named it, or when the default speaker is a
+  member of a sync group or a group, so the server applies its group rules (`play_media_overrides_group`). The queue
+  of a member is the leader's, so sending that would replace the whole group. A default speaker that leads or stands
+  alone uses its queue, like the play deep link. After the dispatcher has accepted the request, the intent selects the
+  target (`MainDataSource.selectPlayer`), like the play deep link, so the app and the widgets follow the speaker.
+  Volume sends the slider command: `GroupVolumeSet` for a player with bound children, else `VolumeSet`. The built-in
+  player has no volume of its own, so its volume intents answer "no volume control".
+
+  `SpeakerEntity` lists the reachable players of the app list (the built-in player included). `MediaItemEntity` has
+  the media uri as id and no artwork. Its query suggests the first 10 library playlists, then the 10 items of
+  `music/recently_played_items` (`Request.Library.recentlyPlayed`, the command of the web frontend's recently played
+  row, sent with `limit` only). The history has its own 4 s deadline, so a slow history keeps the playlists. Only
+  playlists, albums, artists, tracks, radios, podcasts and audiobooks are suggested. An error or a server without the
+  command gives no recent items and no failure. The query searches with the server search of CarPlay and Siri, with
+  podcasts added for the picker. It resolves a saved uri with `music/item_by_uri`, at most 3 lookups at a time. The
+  entity keeps the id that was asked for, because the server may answer the library uri for a provider uri, and the
+  found item only gives the display.
+
+  App Shortcuts: "Play music" has the phrase with the item and the phrase "Play music in <app>" without a parameter,
+  which asks for the item, so it works for any music and not only for the suggested entities. `AppShortcutsRefresher`
+  calls `updateAppShortcutParameters()` at launch, when the speakers change and when the app becomes active. The
+  SiriKit handler (`SiriIntentHandler`) and its vocabulary are unchanged. It plays on the built-in player only, and the
+  intents play on the named or selected player. "Play ... in Music Assistant" is in both the SiriKit vocabulary and
+  the App Shortcuts. Which one Siri picks is not documented, so verify it on a build with the Siri entitlement.
 - **Volume keys**: on Android, an opt-in setting gives the hardware volume keys to the selected remote player
   while the app is on screen. `MainActivity.onKeyDown` asks `VolumeButtonService.onVolumeKey`, which
   decides and gives the reason when it does not take a key, and sends the slider step commands through `RemoteVolumeTarget` (`MainDataSource`). The media session does not

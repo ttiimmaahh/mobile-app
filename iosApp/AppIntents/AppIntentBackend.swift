@@ -34,13 +34,14 @@ enum TransportButton: Equatable {
 
 /// What the intents need from the app. The app implements it over the Kotlin code
 /// (`KmpAppIntentBackend`), and the tests give a fake. A `nil` speaker is the player that is
-/// selected in the app. The lookups return `nil` when they could not answer (offline, signed out,
-/// timeout), and the entity queries then offer nothing.
+/// selected in the app. A lookup that could not answer (offline, timeout) returns an empty list, so
+/// the picker stays usable. A user who has to sign in gets `IntentFailure.notSignedIn` thrown, so
+/// the picker says so instead of showing nothing.
 protocol AppIntentBackend: Sendable {
-    func speakers() async -> [SpeakerEntity]?
-    func suggestedMedia() async -> [MediaItemEntity]?
-    func searchMedia(_ query: String) async -> [MediaItemEntity]?
-    func media(for ids: [String]) async -> [MediaItemEntity]?
+    func speakers() async throws -> [SpeakerEntity]
+    func suggestedMedia() async throws -> [MediaItemEntity]
+    func searchMedia(_ query: String) async throws -> [MediaItemEntity]
+    func media(for ids: [String]) async throws -> [MediaItemEntity]
 
     func playback(_ command: TransportButton, speaker: String?) async throws
     func play(uri: String, speaker: String?, mode: PlayModeEnum) async throws
@@ -58,6 +59,11 @@ enum AppIntentBackendRegistry {
     static var backend: AppIntentBackend? {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); defer { lock.unlock() }; stored = newValue }
+    }
+
+    /// The backend for a lookup. Without one (the app is still starting) a picker offers nothing.
+    static func optional() async -> AppIntentBackend? {
+        try? await current()
     }
 
     static func current() async throws -> AppIntentBackend {
