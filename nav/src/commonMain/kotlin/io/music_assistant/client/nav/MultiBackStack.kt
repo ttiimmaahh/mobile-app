@@ -28,6 +28,10 @@ class MultiBackStack<T : NavKey>(
 ) {
     var currentBackStack by mutableStateOf(0)
 
+    /** The screen that is on top. */
+    val currentKey: T?
+        get() = backStacks[currentBackStack].lastOrNull()
+
     /** Names the screen that is on top, so a caller can tell when the screen changes. */
     val currentEntryKey: Any?
         get() = currentBackStack to backStacks[currentBackStack].lastOrNull()

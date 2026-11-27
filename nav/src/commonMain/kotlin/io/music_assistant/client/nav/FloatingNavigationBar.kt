@@ -80,7 +80,7 @@ internal fun BoxScope.FloatingNavigationBar(
                 tabs = tabs,
                 expandedWidth = expandedWidth,
                 tabFraction = tabFraction,
-                onExpand = state::expand,
+                onExpand = state::expandByUser,
                 expandLabel = expandLabel,
                 collapsedLabel = collapsedLabel,
             )

@@ -110,10 +110,26 @@ class FloatingBarsState(private val thresholdPx: Float, private val expandThresh
     // moves, and takes this motion for itself, so the content alone would not show it.
     private var upTravel = 0f
 
+    // True after the user expanded the bars while the content was still flinging: the rest of that fling must not
+    // collapse them again. A new drag or the end of the fling ends it.
+    private var settling = false
+
     fun expand() {
         travel = 0f
         upTravel = 0f
         collapsed = false
+    }
+
+    /** The user expanded the bars, for example with a tap on the small capsule. */
+    fun expandByUser() {
+        expand()
+        settling = true
+    }
+
+    // A fling that goes on after an expansion by the user does not count. A drag does, and ends that.
+    private fun ignores(source: NestedScrollSource): Boolean {
+        if (source == NestedScrollSource.UserInput) settling = false
+        return settling
     }
 
     /**
@@ -122,6 +138,7 @@ class FloatingBarsState(private val thresholdPx: Float, private val expandThresh
      */
     val nestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (ignores(source)) return Offset.Zero
             when {
                 available.y > 0f -> {
                     upTravel += available.y
@@ -133,11 +150,12 @@ class FloatingBarsState(private val thresholdPx: Float, private val expandThresh
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
-            if (available.y > 0f) expand()
+            if (!settling && available.y > 0f) expand()
             return Velocity.Zero
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (ignores(source)) return Offset.Zero
             val moved = consumed.y
             when {
                 moved > 0f -> expand()
@@ -152,7 +170,8 @@ class FloatingBarsState(private val thresholdPx: Float, private val expandThresh
         }
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (available.y > 0f) expand()
+            if (!settling && available.y > 0f) expand()
+            settling = false
             return Velocity.Zero
         }
     }

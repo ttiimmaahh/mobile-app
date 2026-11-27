@@ -64,6 +64,7 @@ import io.music_assistant.client.ui.compose.common.toDisplayString
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
 import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
+import io.music_assistant.client.ui.utils.ReportScrollEdge
 import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
 import io.music_assistant.client.ui.utils.clearOfVerticalBar
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +119,7 @@ fun HomeScreen(
     }
 
     BackHandler(enabled = editMode) { editMode = false }
+    ReportScrollEdge(state.lazyListState)
 
     TopBarLayout(
         topBar = {

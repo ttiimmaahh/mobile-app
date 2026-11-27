@@ -77,6 +77,7 @@ import io.music_assistant.client.ui.compose.library.FilterAction
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
 import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
+import io.music_assistant.client.ui.utils.ReportScrollEdge
 import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -104,6 +105,7 @@ fun SearchScreen(
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
     val recentSearches by searchViewModel.recentSearches.collectAsStateWithLifecycle()
     val toastState = rememberToastState()
+    ReportScrollEdge(state.lazyListState)
 
     LaunchedEffect(Unit) {
         actionsViewModel.toasts.collect { toast ->

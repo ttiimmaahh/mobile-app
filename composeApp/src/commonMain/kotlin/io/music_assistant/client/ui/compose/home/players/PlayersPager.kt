@@ -1452,7 +1452,7 @@ private fun CollapsedPlayerPage(
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val roomInRow = windowWidth - FloatingBarsMetrics.SideMargin * 2 - FloatingBarsMetrics.CollapsedTabWidth -
         FloatingBarsMetrics.RowHeight - FloatingBarsMetrics.Gap * 2
-    val showArtwork = !inRow || roomInRow >= FloatingCapsule.minWidthWithArtwork(capsuleHeight)
+    val showArtwork = !inRow || roomInRow >= FloatingCapsule.minWidthWithArtwork(FloatingBarsMetrics.RowHeight)
     CompactPlayerItem(
         // The glass capsule has the proportions of FloatingCapsule.
         startPadding = when {

@@ -552,10 +552,14 @@ actual class PlatformFeature {
   expanded bars clear (row, gap and bottom inset, plus the player). The keyboard hides the bars and their padding.
 
   `FloatingBarsState` decides the collapse from the motion that the content really made: a `NestedScrollConnection`
-  (`trackFloatingBars`) on the screens of `MainNavRoot`, not on the expanded player. 12 dp of consumed motion down
-  collapses the row. Any consumed motion up, a drag down that the content cannot follow, and a fling with leftover
-  velocity at the top expand it, so a list that does not scroll never collapses it. `expand()` forgets the distance
-  before it. A new screen expands the row (`ExpandFloatingBarsOn`, keyed on `MultiBackStack.currentEntryKey`).
+  (`trackFloatingBars`) on the active screen only: an entry decorator in `MainNavRoot` adds it to the entry whose key is
+  on top, so neither the expanded player nor a screen that leaves moves the bars. 12 dp of consumed motion down
+  collapses the row, so a list that does not scroll never collapses it. Expanding follows the intent of the finger: 8 dp
+  of drag towards the top (counted in `onPreScroll`, because the returning page header takes that motion before the
+  content sees it) and a fling towards the top expand it. A tap on the small capsule (`expandByUser`) also makes the
+  rest of the fling that is running ignored. A new screen expands the row (`ExpandFloatingBarsOn`, keyed on
+  `MultiBackStack.currentEntryKey`). The main list of a screen reports its position (`ReportScrollEdge`, see below),
+  and the bars expand whenever it gets to its top, also when the screen scrolls itself.
   While collapsed, the tab capsule shows the icon of the selected destination, or the menu icon where none is
   selected (Search is). The mini player moves into the row between the capsule and the Search button with the
   title and Play, and with the artwork where the window leaves room for it (a 320 dp window does not).
@@ -570,9 +574,15 @@ actual class PlatformFeature {
 
   Where the content has scrolled under the top edge, the glass layouts draw a soft band behind the status bar with
   a short fade below it (`TopScrollEdge`, `ScrollEdgeEffect.kt`), and `TopBarLayout` fades the edge under the top
-  bar. `ScrollEdgeState` follows the motion that the content made, so a screen that returns with its own scroll
-  position shows the effect after its next scroll. The effect is a gradient from the page background, because Haze
-  has no masked blur. `ProvideGlass` gives it to the glass layouts only.
+  bar (a draw modifier on the column of `TopBarLayout`, so the children keep their places and their sizes). The main
+  lists of Discover, Search, the library lists and the item pages report whether they are scrolled
+  (`ReportScrollEdge`, a `LazyListState` or a `LazyGridState`). The newest reporter that is still in the composition is the
+  active screen, because a screen that comes back is composed again and one that leaves is disposed. So the effect is
+  right for a scroll position that the screen restored and for a scroll that it made itself. A screen that does not
+  report (Browse, AI Radio, Settings, the similar artists sheet) falls back to an estimate from the motion of its
+  content. The effect is a gradient from the page background, because Haze has no masked blur. `ProvideGlass` gives
+  it to the glass layouts only, and the sources of the glass exist only while a glass control shows (not while the
+  keyboard hides the floating bars, nor beside the full player).
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom

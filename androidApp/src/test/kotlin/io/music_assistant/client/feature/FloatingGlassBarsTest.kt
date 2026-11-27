@@ -3,6 +3,7 @@ package io.music_assistant.client.feature
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,10 +12,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -53,6 +56,7 @@ import io.music_assistant.client.ui.utils.ScrollEdgeSemantics
 import io.music_assistant.client.ui.utils.VerticalBarArea
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_pause
+import musicassistantclient.composeapp.generated.resources.common_back
 import musicassistantclient.composeapp.generated.resources.media_action_next
 import musicassistantclient.composeapp.generated.resources.nav_discover
 import musicassistantclient.composeapp.generated.resources.nav_explore
@@ -227,34 +231,151 @@ class FloatingGlassBarsTest {
     }
 
     @Test
-    fun `a fling down collapses the row and a fling up expands it`() {
+    fun `a release with velocity collapses the row that the drag alone did not`() {
         openAlbums(LIST_SIZE)
 
-        scrollContent(up = true, fling = true)
-        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
-
-        scrollContent(up = false, fling = true)
+        // Fast and short: past the touch slop, the content moves less than the distance that collapses the row.
+        holdFastDrag(startY = 0.65f, up = true, beyondSlop = 10f)
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+
+        composeTestRule.onRoot().performTouchInput { up() }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
     }
 
     @Test
-    fun `a short drag towards the top expands the row although the collapsing header takes the motion`() {
+    fun `a fling up expands the row`() {
         openAlbums(LIST_SIZE)
         scrollContent(up = true)
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
 
-        // Past the touch slop, and far from the top of the list: the header slides back in first.
-        composeTestRule.onRoot().performTouchInput {
-            swipeDown(
-                startY = height * 0.25f,
-                endY = height * 0.25f + viewConfiguration.touchSlop + SHORT_DRAG_PX,
-                durationMillis = DRAG_MILLIS,
-            )
-        }
+        // Under the distance that expands the row by itself, and fast.
+        holdFastDrag(startY = 0.3f, up = false, beyondSlop = 6f)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+
+        composeTestRule.onRoot().performTouchInput { up() }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
     }
+
+    @Test
+    fun `a tap on the small capsule in the middle of a fling is not undone by the rest of the fling`() {
+        openAlbums(LIST_SIZE)
+        composeTestRule.mainClock.autoAdvance = false
+        startFling()
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+        val before = firstTileTop()
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        // The animation takes about twenty frames, and the fling lasts longer than that.
+        stepFrames(EXPAND_FRAMES)
+
+        // The list still flings, and the row stays expanded.
+        val moving = firstTileTop()
+        stepFrames(2)
+        assertTrue("The fling goes on", firstTileTop() != moving && moving != before)
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a screen that opens in the middle of a fling starts expanded and the list that leaves cannot collapse it`() {
+        openAlbums(LIST_SIZE)
+        composeTestRule.mainClock.autoAdvance = false
+        startFling()
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertIsDisplayed()
+
+        // A touch on a tile would stop the fling, so another screen opens by the Search button.
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.STANDALONE_TAG)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        stepFrames(DETAIL_FRAMES)
+
+        composeTestRule.onNodeWithTag(FloatingNavigationSemantics.COLLAPSED_TAB_TAG).assertDoesNotExist()
+        composeTestRule.onNode(inTabCapsule(hasContentDescription(Res.string.nav_menu.get()))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `back from a detail page shows the soft band at once for the list that was restored`() {
+        openAlbums(LIST_SIZE)
+        scrollContent(up = true)
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertExists()
+
+        clickVisibleTile()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription(Res.string.common_back.get()).performClick()
+        composeTestRule.waitForIdle()
+
+        // The list keeps its position, and no scroll has happened since.
+        composeTestRule.onAllNodes(isAlbumTile).fetchSemanticsNodes().isNotEmpty()
+        composeTestRule.onNodeWithTag(ScrollEdgeSemantics.TOP_TAG).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp")
+    fun `the artwork stays through the whole collapse at 390 dp`() {
+        openAlbums(LIST_SIZE)
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(
+                startY = height * 0.5f,
+                endY = height * 0.5f - viewConfiguration.touchSlop - COLLAPSE_DRAG_PX,
+                durationMillis = 30,
+            )
+        }
+
+        var frames = 0
+        repeat(MAX_FRAMES) {
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.waitForIdle()
+            val player = composeTestRule.onAllNodes(hasTestTag(FloatingBarSemantics.TAG)).fetchSemanticsNodes()
+            if (player.isNotEmpty()) {
+                frames++
+                composeTestRule.onNode(inPlayer(hasContentDescription(TRACK_NAME)), useUnmergedTree = true)
+                    .assertExists("The artwork is there in frame $frames")
+            }
+        }
+        assertTrue(frames > 2)
+    }
+
+    // A drag of four quick steps that does not let go: the velocity of a release needs several samples.
+    private fun holdFastDrag(startY: Float, up: Boolean, beyondSlop: Float) {
+        composeTestRule.onRoot().performTouchInput {
+            down(Offset(center.x, height * startY))
+            val step = (viewConfiguration.touchSlop + beyondSlop) / FAST_STEPS * if (up) -1f else 1f
+            repeat(FAST_STEPS) { moveBy(Offset(0f, step), delayMillis = FAST_MILLIS) }
+        }
+    }
+
+    // A drag that ends in a fling that lasts a while (it ends well before the end of the list), then a few frames.
+    private fun startFling() {
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.65f, endY = height * 0.45f, durationMillis = FLING_SWIPE_MILLIS)
+        }
+        stepFrames(FLING_FRAMES)
+    }
+
+    // A tile that is entirely on the screen, tapped with a touch.
+    private fun clickVisibleTile() {
+        val rootHeight = composeTestRule.onRoot().fetchSemanticsNode().boundsInRoot.height
+        val index = composeTestRule.onAllNodes(isAlbumTile).fetchSemanticsNodes()
+            .indexOfFirst { it.layoutInfo.isPlaced && it.boundsInRoot.top >= 0f && it.boundsInRoot.bottom <= rootHeight / 2 }
+        composeTestRule.onAllNodes(isAlbumTile)[index].performTouchInput { click() }
+    }
+
+    private fun stepFrames(count: Int) {
+        repeat(count) {
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.waitForIdle()
+        }
+    }
+
+    // Where the tiles are, added up: it changes while the list moves.
+    private fun firstTileTop(): Float = composeTestRule.onAllNodes(isAlbumTile).fetchSemanticsNodes()
+        .filter { it.layoutInfo.isPlaced }
+        .sumOf { it.boundsInRoot.top.toDouble() }
+        .toFloat()
 
     @Test
     fun `a new screen starts with the row expanded`() {
@@ -578,6 +699,14 @@ class FloatingGlassBarsTest {
         const val DRAG_MILLIS = 400L
         const val MAX_FRAMES = 40
         const val SHORT_DRAG_PX = 40f
+        const val SMALL_DRAG_PX = 6f
+        const val FAST_MILLIS = 8L
+        const val FAST_STEPS = 4
+        const val FLING_SWIPE_MILLIS = 100L
+        const val STILL_MILLIS = 300L
+        const val FLING_FRAMES = 6
+        const val DETAIL_FRAMES = 25
+        const val EXPAND_FRAMES = 22
         const val FLING_SETTLE_MILLIS = 3000L
         const val REDUCED_MOTION_FRAMES = 8
 

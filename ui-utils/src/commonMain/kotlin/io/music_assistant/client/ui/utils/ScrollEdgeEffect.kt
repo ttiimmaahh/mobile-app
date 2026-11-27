@@ -11,15 +11,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -33,36 +41,51 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 
 /**
- * How far the screens below have scrolled, as far as the nested scroll tells: the motion that the content made, and
- * zero again where the finger goes down and the content cannot follow. A screen that comes back with its own scroll
- * position starts at zero, which only hides the effect until the next scroll. Only the glass layouts have it.
+ * Whether the active screen is scrolled away from its top, for the edge effect and for the bars. A screen reports
+ * its scroll position with [ReportScrollEdge], which is exact: it holds for a position that the screen restored and
+ * for a scroll that the screen made itself. The newest reporter that is still in the composition is the active
+ * screen, because a screen that comes back is composed again, and the one that leaves is disposed. A screen that
+ * does not report falls back to an estimate from the motion that its content made. Only the glass layouts have it.
  */
 @Stable
 class ScrollEdgeState {
-    private var offset by mutableFloatStateOf(0f)
+    private var estimate by mutableFloatStateOf(0f)
+    private val reporters = mutableStateListOf<ScrollReporter>()
 
     /** True once the content has scrolled under the top edge, which is where the effect shows. */
-    val scrolledUnder: Boolean get() = offset > 0f
+    val scrolledUnder: Boolean get() = reporters.lastOrNull()?.scrolled?.invoke() ?: (estimate > 0f)
+
+    internal fun register(reporter: ScrollReporter) {
+        reporters += reporter
+    }
+
+    internal fun unregister(reporter: ScrollReporter) {
+        reporters -= reporter
+    }
+
+    internal fun isActive(reporter: ScrollReporter) = reporters.lastOrNull() === reporter
 
     fun reset() {
-        offset = 0f
+        estimate = 0f
     }
 
     val nestedScrollConnection = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             when {
-                consumed.y != 0f -> offset = (offset - consumed.y).coerceAtLeast(0f)
-                available.y > 0f -> offset = 0f
+                consumed.y != 0f -> estimate = (estimate - consumed.y).coerceAtLeast(0f)
+                available.y > 0f -> estimate = 0f
             }
             return Offset.Zero
         }
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (available.y > 0f) offset = 0f
+            if (available.y > 0f) estimate = 0f
             return Velocity.Zero
         }
     }
 }
+
+internal class ScrollReporter(val scrolled: () -> Boolean)
 
 internal val LocalScrollEdge: ProvidableCompositionLocal<ScrollEdgeState?> = compositionLocalOf { null }
 
@@ -71,7 +94,7 @@ internal val LocalScrollEdge: ProvidableCompositionLocal<ScrollEdgeState?> = com
 fun Modifier.trackScrollEdge(): Modifier =
     LocalScrollEdge.current?.let { nestedScroll(it.nestedScrollConnection) } ?: this
 
-/** Starts the edge effect again at rest whenever [key] changes, for example the active screen. */
+/** Starts the estimate of the edge effect again whenever [key] changes, for example the active screen. */
 @Composable
 fun ResetScrollEdgeOn(key: Any?) {
     val state = LocalScrollEdge.current
@@ -79,15 +102,45 @@ fun ResetScrollEdgeOn(key: Any?) {
 }
 
 /**
- * True while the content has scrolled under the top edge, in the glass layouts. A top bar uses it to soften the
- * edge under itself.
+ * Reports whether the main list of a screen is scrolled, so that the edge effect and the floating bars follow the
+ * real position, also after the screen restored it or scrolled itself. When the list gets to its top, by any means,
+ * the floating bars expand. A no-op outside the glass layouts.
  */
 @Composable
-fun scrolledUnderTopEdge(): Boolean = LocalScrollEdge.current?.scrolledUnder == true
+fun ReportScrollEdge(state: LazyListState) {
+    ReportScrollEdge(key = state) { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 }
+}
 
-/** True in the glass layouts, where the screens soften the edges that content scrolls under. */
+/** See [ReportScrollEdge] for a list. */
 @Composable
-fun inGlassLayout(): Boolean = LocalScrollEdge.current != null
+fun ReportScrollEdge(state: LazyGridState) {
+    ReportScrollEdge(key = state) { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 }
+}
+
+@Composable
+private fun ReportScrollEdge(key: Any, scrolled: () -> Boolean) {
+    val edge = LocalScrollEdge.current ?: return
+    val bars = LocalFloatingBarsState.current
+    val current by rememberUpdatedState(scrolled)
+    val scrolledNow by remember(key) { derivedStateOf { current() } }
+    val reporter = remember(key) { ScrollReporter { scrolledNow } }
+    DisposableEffect(edge, reporter) {
+        edge.register(reporter)
+        onDispose { edge.unregister(reporter) }
+    }
+    LaunchedEffect(edge, bars, reporter) {
+        snapshotFlow { scrolledNow }.collect { isScrolled ->
+            if (!isScrolled && edge.isActive(reporter)) bars?.expand()
+        }
+    }
+}
+
+/** For a draw modifier: whether the content is scrolled under the top edge, or null outside the glass layouts. */
+@Composable
+fun scrolledUnderTopEdgeReader(): (() -> Boolean)? {
+    val edge = LocalScrollEdge.current ?: return null
+    return { edge.scrolledUnder }
+}
 
 /**
  * The scroll edge effect of iOS 26 at the top of the window: a soft band behind the status bar, with a short fade

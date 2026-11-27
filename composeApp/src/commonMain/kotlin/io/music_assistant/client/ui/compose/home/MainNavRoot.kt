@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
@@ -121,6 +122,7 @@ import io.music_assistant.client.ui.utils.LocalFloatingBarsState
 import io.music_assistant.client.ui.utils.ResetScrollEdgeOn
 import io.music_assistant.client.ui.utils.TopScrollEdge
 import io.music_assistant.client.ui.utils.WindowClass
+import io.music_assistant.client.ui.utils.floatingBarsHiddenByKeyboard
 import io.music_assistant.client.ui.utils.glassSource
 import io.music_assistant.client.ui.utils.trackFloatingBars
 import io.music_assistant.client.ui.utils.trackScrollEdge
@@ -562,20 +564,24 @@ fun MainNavigationRoot(
                     )
                     val tabRootKeys = backStacks.map { entryProvider(it.first()).contentKey }
                     ResetScrollEdgeOn(multiBackStack.currentEntryKey)
+                    val glassShows = underVerticalBar ||
+                        (underFloatingBars && !playerExpanded && !floatingBarsHiddenByKeyboard())
                     Box(modifier = Modifier.fillMaxSize()) {
                         ConditionalBackNavDisplay(
                             modifier = Modifier
                                 .fillMaxSize()
-                                // The glass of the vertical bar and of the floating player blurs the screens.
-                                .glassSource()
-                                // Only the screens move the floating bars, not the expanded player.
-                                .trackFloatingBars()
-                                .trackScrollEdge()
+                                // The glass of the vertical bar and of the floating player blurs the screens, while
+                                // some glass shows: not while the keyboard or the full player hides the floating bars.
+                                .then(if (glassShows) Modifier.glassSource() else Modifier)
                                 .background(MaterialTheme.colorScheme.background),
                             entries = rememberDecoratedNavEntries(
                                 entryDecorators = listOf(
                                     rememberSaveableStateHolderNavEntryDecorator(),
                                     rememberViewModelStoreNavEntryDecorator(),
+                                    // The bars follow the active screen only, not the full player nor a screen that leaves.
+                                    rememberScrollObserverDecorator(
+                                        multiBackStack.currentKey?.let { entryProvider(it).contentKey },
+                                    ),
                                 ),
                                 entries = multiBackStack.toEntries(entryProvider),
                             ),
@@ -1036,3 +1042,24 @@ private fun rememberMainNavBackStack(bottom: MainNav) = rememberNavBackStack(
     ),
     bottom,
 )
+
+/**
+ * Lets the floating bars and the edge effect follow the scrolling of the screen that is active, and of no other: the
+ * full player is not a screen, and a screen that leaves still scrolls for a moment.
+ */
+@Composable
+private fun rememberScrollObserverDecorator(activeContentKey: Any?): NavEntryDecorator<NavKey> {
+    val active by rememberUpdatedState(activeContentKey)
+    return remember {
+        NavEntryDecorator { entry ->
+            val observed = entry.contentKey == active
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (observed) Modifier.trackFloatingBars().trackScrollEdge() else Modifier),
+            ) {
+                entry.Content()
+            }
+        }
+    }
+}
