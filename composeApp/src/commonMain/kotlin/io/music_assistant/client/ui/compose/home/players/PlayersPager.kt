@@ -75,9 +75,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import io.music_assistant.client.api.DeepLinkBus
@@ -133,6 +136,7 @@ import io.music_assistant.client.ui.compose.common.rememberExtractedColorsSource
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.common.waveformMenuOption
 import io.music_assistant.client.ui.compose.home.CollapsibleQueue
+import io.music_assistant.client.ui.compose.home.FloatingCapsule
 import io.music_assistant.client.ui.compose.home.HomeScreenViewModel
 import io.music_assistant.client.ui.compose.home.HorizontalPagerIndicator
 import io.music_assistant.client.ui.compose.home.Queue
@@ -142,8 +146,10 @@ import io.music_assistant.client.ui.compose.home.players.share.StopDeviceAudioIc
 import io.music_assistant.client.ui.compose.home.players.share.rememberDeviceAudioShareUi
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.inactive
+import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.FoldRegion
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
+import io.music_assistant.client.ui.utils.LocalFloatingBarsState
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.utils.conditional
 import io.music_assistant.sendspin.api.PlayerState
@@ -202,6 +208,9 @@ internal fun pageSplitOrNull(lyricsOpen: Boolean, pagerStart: Dp = 0.dp): FoldRe
     )
 }
 
+// Where the page dots of the glass capsule sit, from its top edge.
+private val CAPSULE_DOTS_TOP = 2.dp
+
 // Width split between the player pane and the side queue pane when both are shown.
 private const val PLAYER_PANE_WEIGHT = 2f
 private const val QUEUE_PANE_WEIGHT = 1f
@@ -220,6 +229,8 @@ fun PlayersPager(
     queueDjViewModel: QueueDjViewModel,
     expanded: Boolean,
     onClose: () -> Unit,
+    // Opens the full player from the collapsed capsule.
+    onExpand: () -> Unit = {},
     contentPadding: PaddingValues,
     toastState: ToastState,
     navigateToItem: (AppMediaItem) -> Unit,
@@ -311,6 +322,10 @@ fun PlayersPager(
         }
         val isWideScreen = WindowClass.isWide()
         val deviceChrome = LocalDeviceChrome.current
+        val glassCollapsed = !expanded &&
+            (deviceChrome.verticalBarArea != null || LocalFloatingBarsState.current != null)
+        // The wide capsule beside a vertical bar has a lyrics button, so it needs the lyrics before it expands.
+        val wideCapsule = glassCollapsed && isWideScreen && deviceChrome.verticalBarArea != null
         val density = LocalDensity.current
         // The left edge of the pager in the window, for the page split. The pager stays in place while
         // its pages scroll, so a swipe between players does not change it. Measured only where the
@@ -334,7 +349,14 @@ fun PlayersPager(
                 ).takeIf { expanded }
                 HorizontalPagerIndicator(
                     modifier = Modifier
-                        .padding(top = 4.dp)
+                        .conditional(glassCollapsed) {
+                            // The dots of the glass capsule take no height. They sit in its top margin, over the page.
+                            layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width, 0) { placeable.place(0, CAPSULE_DOTS_TOP.roundToPx()) }
+                            }
+                        }
+                        .padding(top = if (glassCollapsed) 0.dp else 4.dp)
                         .padding(
                             start = split?.end ?: 0.dp,
                             end = if (expanded) deviceChrome.verticalBarArea?.trailingInset ?: 0.dp else 0.dp,
@@ -366,7 +388,7 @@ fun PlayersPager(
                 val trackLyrics = currentTrack?.let { track ->
                     // Recreate collection on identity/metadata changes: never retain another track's value.
                     key(track.provider, track.itemId, track.lyrics) {
-                        if (expanded && isCurrentPage) {
+                        if ((expanded || wideCapsule) && isCurrentPage) {
                             LaunchedEffect(Unit) { homeScreenViewModel.loadTrackLyrics(track) }
                         }
                         remember { homeScreenViewModel.trackLyrics(track) }
@@ -374,7 +396,7 @@ fun PlayersPager(
                     }
                 }
                 // The transcript of an episode loads once its page is expanded, like the web fullscreen player.
-                val transcript = (currentQueueItem?.track as? PodcastEpisode)?.takeIf { expanded }?.let { episode ->
+                val transcript = (currentQueueItem?.track as? PodcastEpisode)?.takeIf { expanded || wideCapsule }?.let { episode ->
                     LaunchedEffect(episode.provider, episode.itemId) { homeScreenViewModel.loadTranscript(episode) }
                     remember(episode.provider, episode.itemId) { homeScreenViewModel.transcript(episode) }
                         .collectAsStateWithLifecycle().value.dataOrNull
@@ -481,15 +503,19 @@ fun PlayersPager(
 
                 Box(modifier = Modifier.wrapContentHeight()) {
                     Column(
-                        Modifier
-                            .background(
+                        // The collapsed capsule beside a vertical bar is glass, which the page must not cover.
+                        if (glassCollapsed) {
+                            Modifier
+                        } else {
+                            Modifier.background(
                                 brush = Brush.verticalGradient(
                                     listOf(
                                         MaterialTheme.colorScheme.surfaceContainerHigh,
                                         colors.dominant.inactive(),
                                     ),
                                 ),
-                            ),
+                            )
+                        },
                     ) {
                         // Memoized per queue id so the same Flow instance survives
                         // recomposition — otherwise collectAsStateWithLifecycle would
@@ -523,6 +549,13 @@ fun PlayersPager(
                                 chapterProgressEnabled = chapterProgressEnabled,
                                 livePositionFlow = livePositionFlow,
                                 playsDeviceAudio = deviceAudio.target?.playerId == playerId,
+                                // The side queue of the wide player is always open, so opening the player shows it. The
+                                // expanded page shows it for loaded data only.
+                                onQueueClick = onExpand.takeIf { wideCapsule && player.queue is DataState.Data },
+                                onLyricsClick = {
+                                    onLyricsClick()
+                                    onExpand()
+                                }.takeIf { wideCapsule && isCurrentPage && lyrics != null },
                             )
                         } else {
                             ExpandedPlayerPage(
@@ -1399,22 +1432,67 @@ private fun CollapsedPlayerPage(
     chapterProgressEnabled: Boolean = true,
     livePositionFlow: Flow<Double>? = null,
     playsDeviceAudio: Boolean = false,
+    onQueueClick: (() -> Unit)? = null,
+    onLyricsClick: (() -> Unit)? = null,
 ) {
     val verticalBarArea = LocalDeviceChrome.current.verticalBarArea
+    // The floating bars of the compact layout: the capsule moves into their row while they are collapsed.
+    val floatingBars = LocalFloatingBarsState.current
+    val progress = floatingBars?.progress?.value ?: 0f
+    val widthFraction = FloatingBarsMetrics.playerWidthFraction(progress)
+    val inRow = widthFraction > 0.5f
+    val capsuleHeight = lerp(
+        FloatingCapsule.Height,
+        FloatingBarsMetrics.RowHeight,
+        FloatingBarsMetrics.playerDropFraction(progress),
+    )
+    val glass = verticalBarArea != null || floatingBars != null
+    // The room that the capsule has in the row: between the tab capsule and the Search button. A narrow window
+    // leaves too little for artwork, a title and Play, so the artwork goes and the title and Play stay.
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val roomInRow = windowWidth - FloatingBarsMetrics.SideMargin * 2 - FloatingBarsMetrics.CollapsedTabWidth -
+        FloatingBarsMetrics.RowHeight - FloatingBarsMetrics.Gap * 2
+    val showArtwork = !inRow || roomInRow >= FloatingCapsule.minWidthWithArtwork(FloatingBarsMetrics.RowHeight)
     CompactPlayerItem(
-        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+        // The glass capsule has the proportions of FloatingCapsule.
+        startPadding = when {
+            !showArtwork -> FloatingCapsule.TrailingButtonMargin
+            glass -> FloatingCapsule.endInset(capsuleHeight)
+            else -> 16.dp
+        },
+        endPadding = if (glass) {
+            FloatingCapsule.endInset(capsuleHeight) - FloatingCapsule.TrailingButtonMargin
+        } else {
+            16.dp
+        },
+        artworkSize = if (glass) FloatingCapsule.artworkSize(capsuleHeight) else 48.dp,
+        textGap = when {
+            !showArtwork -> FloatingCapsule.NoArtworkTextGap
+            glass -> FloatingCapsule.ArtworkTextGap
+            else -> 16.dp
+        },
+        compact = inRow,
+        showArtwork = showArtwork,
+        modifier = if (glass) {
+            Modifier.height(capsuleHeight)
+        } else {
+            Modifier.padding(top = 8.dp, bottom = 16.dp)
+        },
         item = player,
         artworkIcon = DeviceAudioIcon.takeIf { playsDeviceAudio },
         colors = colors,
         playerAction = playerAction,
-        // The vertical bar already carries the player selection.
+        // The bars already carry the player selection.
         onSelectPlayer = if (isWideScreen && verticalBarArea == null) onSelectPlayer else null,
+        // The wide capsule has the transport of the wide bar: shuffle, previous, next and repeat.
+        showAdditionalControls = isWideScreen && verticalBarArea != null,
         sendSpinState = sendspinState,
         chapterProgressEnabled = chapterProgressEnabled,
         livePositionFlow = livePositionFlow,
-        transportOnBar = verticalBarArea != null,
-        // The wide row has grouping in its player chip; the vertical bar keeps Play and Next.
-        onGroup = onGroup.takeIf { verticalBarArea == null },
+        // The wide row has grouping in its player chip; the capsule beside a vertical bar keeps the transport.
+        onGroup = onGroup.takeIf { !glass },
+        onQueueClick = onQueueClick,
+        onLyricsClick = onLyricsClick,
     )
 }
 

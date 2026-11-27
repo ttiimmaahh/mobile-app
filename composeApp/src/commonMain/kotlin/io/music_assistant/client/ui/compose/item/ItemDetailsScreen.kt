@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.CircularProgressIndicator
@@ -127,6 +128,8 @@ import io.music_assistant.client.ui.compose.nav.TopBarLayout
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.fullBleed
 import io.music_assistant.client.ui.theme.AppTheme
+import io.music_assistant.client.ui.utils.ReportScrollEdge
+import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
 import kotlinx.coroutines.flow.StateFlow
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.album_disc_header
@@ -509,6 +512,8 @@ private fun ItemContent(
             val currentTab = state.selectedTab
 
             val gridState = rememberLazyGridState()
+            // The hero and the tabs scroll with the grid, or with the list of an artist (see below).
+            if (item !is Artist) ReportScrollEdge(gridState)
             if (item is Artist) {
                 ProvideClickActions(ClickContext.ARTIST) {
                     ArtistContent(
@@ -1193,10 +1198,14 @@ private fun ArtistContent(
         )
     }
 
+    val listState = rememberLazyListState()
+    ReportScrollEdge(listState)
     NoOverscroll {
         LazyColumn(
+            state = listState,
             modifier = Modifier.testTag(ItemDetailsScreenSemantics.LIST_TAG),
-            contentPadding = contentPadding,
+            // The rows run under the strip of a vertical bar. The row headers clear it, and the header does itself.
+            contentPadding = contentPadding.bleedingUnderVerticalBar(),
         ) {
             item { heroSlot() }
             rows.forEach { row ->

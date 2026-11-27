@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -108,6 +110,7 @@ import musicassistantclient.composeapp.generated.resources.player_powered_off
 import musicassistantclient.composeapp.generated.resources.player_standby
 import musicassistantclient.composeapp.generated.resources.players_nothing
 import musicassistantclient.composeapp.generated.resources.queue_cannot_play
+import musicassistantclient.composeapp.generated.resources.queue_label
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.DurationUnit
 
@@ -132,11 +135,22 @@ fun CompactPlayerItem(
     // Server preference gate for chapter-based Next enablement and the chapter subtitle.
     chapterProgressEnabled: Boolean = true,
     livePositionFlow: Flow<Double>? = null,
-    // True where the vertical bar carries Play and Next, as beside the collapsed player.
-    transportOnBar: Boolean = false,
     // Grouping goes into the player chip if there is one ([onSelectPlayer]), else before Play, in place of Next.
     // A player without grouping shows neither.
     onGroup: (() -> Unit)? = null,
+    // The wide capsule beside a vertical bar: both buttons show after the transport. The lyrics button only
+    // while there are lyrics or a transcript to show ([onLyricsClick] is null otherwise).
+    onQueueClick: (() -> Unit)? = null,
+    onLyricsClick: (() -> Unit)? = null,
+    startPadding: Dp = 16.dp,
+    endPadding: Dp = 16.dp,
+    artworkSize: Dp = 48.dp,
+    // Between the artwork and the text, which also is the width of the marquee fade.
+    textGap: Dp = 16.dp,
+    // The capsule in the row of the floating bars is too narrow for more than the title and Play.
+    compact: Boolean = false,
+    // The artwork goes where there is no room for it beside the title.
+    showArtwork: Boolean = true,
 ) {
     val currentMedia = item.player.currentMedia
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
@@ -154,7 +168,7 @@ fun CompactPlayerItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(start = startPadding, end = endPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -164,9 +178,10 @@ fun CompactPlayerItem(
             horizontalArrangement = Arrangement.Start,
         ) {
             // Album cover on the far left
-            Box(
+            if (showArtwork) {
+                Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(artworkSize)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.dominant.alphaOn(currentMedia != null)),
                 contentAlignment = Alignment.Center,
@@ -195,6 +210,7 @@ fun CompactPlayerItem(
                     )
                 }
             }
+            }
 
             // Track info
             val poweredOff = item.player.isPoweredOff
@@ -204,7 +220,7 @@ fun CompactPlayerItem(
             // Leading inset == fade width: at rest the left gradient covers only this empty pad
             // (first glyph crisp); the marquee scrolls the [pad][text] unit so text dissolves
             // toward the artwork when it overflows.
-            val marqueeFade = 16.dp
+            val marqueeFade = textGap
             Column(
                 modifier = Modifier
                     .clearAndSetSemantics {
@@ -226,7 +242,7 @@ fun CompactPlayerItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 // Powered off: no subtitle line.
-                if (!poweredOff) {
+                if (!poweredOff && !compact) {
                     (chapterName ?: currentMedia?.subtitle)?.let {
                         Text(
                             modifier = Modifier
@@ -241,7 +257,7 @@ fun CompactPlayerItem(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } ?: run {
-                        if (item.queueInfo?.currentItem?.isPlayable == showAdditionalControls) {
+                        if (item.queueInfo?.currentItem?.isPlayable == false) {
                             Text(
                                 modifier = Modifier.padding(horizontal = marqueeFade),
                                 text = stringResource(Res.string.queue_cannot_play),
@@ -272,16 +288,39 @@ fun CompactPlayerItem(
                 )
             }
         } else {
-            if (!transportOnBar) {
-                PlayerControls(
-                    playerData = item,
-                    playerAction = playerAction,
-                    showAdditionalButtons = showAdditionalControls,
-                    mainButtonSize = 48.dp,
-                    showSkip = onGroup == null || onSelectPlayer != null,
-                    showSkipBack = onSelectPlayer != null,
+            PlayerControls(
+                playerData = item,
+                playerAction = playerAction,
+                showAdditionalButtons = showAdditionalControls,
+                mainButtonSize = 48.dp,
+                showSkip = !compact && (onGroup == null || onSelectPlayer != null),
+                showSkipBack = onSelectPlayer != null,
+                tint = colors.controlTint,
+                chapterProgressEnabled = chapterProgressEnabled,
+            )
+        }
+
+        onLyricsClick?.let {
+            IconButton(modifier = Modifier.size(48.dp), onClick = it) {
+                Icon(
+                    imageVector = Icons.Outlined.Lyrics,
+                    contentDescription = stringResource(
+                        if (item.queueInfo?.currentItem?.track is PodcastEpisode) {
+                            Res.string.cd_transcript
+                        } else {
+                            Res.string.cd_lyrics
+                        },
+                    ),
                     tint = colors.controlTint,
-                    chapterProgressEnabled = chapterProgressEnabled,
+                )
+            }
+        }
+        onQueueClick?.let {
+            IconButton(modifier = Modifier.size(48.dp), onClick = it) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
+                    contentDescription = stringResource(Res.string.queue_label),
+                    tint = colors.controlTint,
                 )
             }
         }

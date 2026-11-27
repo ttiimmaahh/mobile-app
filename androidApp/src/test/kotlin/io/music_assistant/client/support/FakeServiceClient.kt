@@ -664,7 +664,7 @@ class FakeServiceClient : ServiceClient {
                 Result.success(
                     answer(
                         request = request,
-                        result = listOf<String?>(null, null),
+                        result = listOf<String?>(lyricsText, null),
                     ),
                 )
             }
@@ -982,6 +982,8 @@ class FakeServiceClient : ServiceClient {
         }
     }
 
+    private var lyricsText: String? = null
+
     private val recommendationRowIds = listOf(
         "recently_added_albums" to "Recently added albums",
         "recently_added_tracks" to "Recently added tracks",
@@ -1055,6 +1057,11 @@ class FakeServiceClient : ServiceClient {
     /** Plays [track] on [player] from the server side, for example when a track ends. */
     fun playOnServer(player: ServerPlayer, track: ServerMediaItem) = runBlocking {
         play(requireNotNull(player.activeSource), listOf(track))
+    }
+
+    /** The plain lyrics that the server answers for every track. Without them it answers none. */
+    fun setLyrics(text: String?) {
+        lyricsText = text
     }
 
     fun setRequestErrors(requestError: Boolean) {

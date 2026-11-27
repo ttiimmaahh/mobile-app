@@ -504,6 +504,85 @@ actual class PlatformFeature {
   In one test series on iPhone Duo (iOS 27.1), the hinge sent updates during each movement. The series did not show
   if the hinge can miss an update. On other devices each value is null and the layouts do not change. A test gives a
   value with `App(deviceChrome = …)` or `LocalDeviceChrome`.
+
+  A vertical bar area makes the app look like Apple Music on iPhone Duo: the content runs edge to edge under the
+  strip, and the controls float over it as glass capsules. `ProvideGlass`, `glassSource` and `glassBackground`
+  (`ui-utils`, `Glass.kt`, Haze 2.0.0) are the one glass material: a backdrop blur, a color filter that keeps 40% of the
+  backdrop contrast (towards black in the dark theme, white in the light theme), a 35% tint from `surfaceContainerHigh`,
+  a 10% tint from `surface`, and a hairline outline. With the default theme colors the title has at least 6.7:1 and the
+  subtitle 4.9:1 over a white, a black and a red backdrop (the comment in `Glass.kt` has the reasoning). `AdaptiveNavigationBarLayout` provides the backdrop beside a vertical bar area (and for the floating bars of the compact layout on iOS, see below), and
+  `MainNavRoot` puts `glassSource` on the screens. A glass capsule must not be inside its source, so the capsules are
+  siblings of the screens. The expanded player is a source too, because it covers the screens, with a higher `zIndex` than the
+  screens, so Haze draws it over them whatever the composition order is.
+  The vertical bar is a glass capsule with navigation only (menu, Discover, Search, the player selection, and
+  More). It has no playback buttons. The collapsed player (`FloatingBar`) is a glass capsule above the bottom edge,
+  16 dp from the leading edge and 12 dp from the strip. `FloatingCapsule` (`FloatingBar.kt`) derives the proportions from the
+  capsule height (72 dp): the artwork is 65% of it, the vertical inset 17.5%, and the inset at the leading end twice
+  that, because a square needs more room inside a semicircular end. The trailing inset follows the same rule, less the
+  empty margin of the trailing button. The text starts 12 dp after the artwork. The page dots of several players take no height: they sit
+  in the top margin. A compact window shows artwork, title, Play and Next. A wide window adds the wide transport
+  (shuffle, previous, next, repeat) and a queue button. It adds a lyrics button while the current track has lyrics or
+  a transcript, and `PlayersPager` loads them for the capsule. Both buttons open the full player, which shows the side
+  queue, and the lyrics button also asks for the lyrics. The capsule has no more menu, because the menu of the full
+  player is built from the state of `PlayersPager`. A tap expands the player as before. A window
+  with a vertical bar area never shows the permanent sidebar rail, also not when it is wide. The menu of the
+  vertical bar opens the drawer, as in the compact window. The content has one place in the composition (inside
+  the drawer), and only the rail and the bars around it come and go. So a probe that drops the vertical bar area for a
+  moment does not dispose the screens or the player. Do not use `movableContentOf` for it, because Compose throws
+  when it moves a node with `windowInsetsPadding`. A bare `/library` link waits up to 10 s in `MainNavRoot` for the
+  layout to settle, and opens the drawer if the rail gives way to it.
+  The scaffold padding keeps `trailingInset` as its end padding, and the floating player adds its height to the
+  bottom. Vertical lists and grids use it as it is, so their columns stay clear of the strip. A list whose rows scroll
+  sideways uses `bleedingUnderVerticalBar` (`ui-utils`, `VerticalBarInset.kt`) for its own padding. Then
+  `CategoryRow` keeps its header clear of the strip and takes the strip as the end padding of its `LazyRow`, so the
+  last card can scroll clear of it, and the cards pass under it. A fixed element of such a list uses
+  `clearOfVerticalBar`. Every top app bar takes `topBarWindowInsets` (`ui/compose/nav/TopBarInsets.kt`) as its window insets, so the
+  actions end before the strip while the background of the bar runs under it. `ItemHeader` also keeps its content
+  clear of the strip while its colored wash reaches the window edge. Home, Search and the artist page work this way.
+  The compact layout on iOS floats its bottom bars as glass too, like Apple Music (`LocalFloatingGlassBars`,
+  `FloatingGlassBars.kt` in `ui-utils`). `App(floatingGlassBars = true)` turns it on, and only
+  `MainViewController` passes true, so Android and a test without the flag keep the Material 3 bar. A window with a
+  vertical bar area and a window with the navigation rail ignore it, and they do not get the glass backdrop for it
+  either: `AdaptiveNavigationBarLayout` provides the backdrop beside a vertical bar area and in the compact layout
+  with floating bars only. It draws `FloatingNavigationBar`: a tab capsule at the leading side (the menu, Discover
+  and the player selection) and the item with `NavigationItem.standalone` (Search) as a round button of the same
+  height at the trailing side. A long player name fades at both ends of its label, so the rounded end of the
+  capsule does not cut it. The mini player (`FloatingBar`) is a glass capsule above that row, with the proportions
+  of `FloatingCapsule`. The content runs under the bars without a background, and the scaffold padding keeps the
+  expanded bars clear (row, gap and bottom inset, plus the player). The keyboard hides the bars and their padding.
+
+  `FloatingBarsState` decides the collapse from the motion that the content really made: a `NestedScrollConnection`
+  (`trackFloatingBars`) on the active screen only: an entry decorator in `MainNavRoot` adds it to the entry whose key is
+  on top, so neither the expanded player nor a screen that leaves moves the bars. 12 dp of consumed motion down
+  collapses the row, so a list that does not scroll never collapses it. Expanding follows the intent of the finger: 8 dp
+  of drag towards the top (counted in `onPreScroll`, because the returning page header takes that motion before the
+  content sees it) and a fling towards the top expand it. A tap on the small capsule (`expandByUser`) also makes the
+  rest of the fling that is running ignored. A new screen expands the row (`ExpandFloatingBarsOn`, keyed on
+  `MultiBackStack.currentEntryKey`). The main list of a screen reports its position (`ReportScrollEdge`, see below),
+  and the bars expand whenever it gets to its top, also when the screen scrolls itself.
+  While collapsed, the tab capsule shows the icon of the selected destination, or the menu icon where none is
+  selected (Search is). The mini player moves into the row between the capsule and the Search button with the
+  title and Play, and with the artwork where the window leaves room for it (a 320 dp window does not).
+
+  One progress value (`FloatingBarsState.progress`) drives all three bars in three stages: the tab capsule shrinks,
+  then the player narrows above the row, then it drops into the row, so their bounds never overlap. Expanding runs
+  the stages backwards. `FloatingBar` places the capsule with `placeRelative` and always reports the height of the
+  expanded state, so the content does not move. The platform reduce motion setting (`LocalReduceMotion`, from
+  `UIAccessibilityIsReduceMotionEnabled` on iOS) switches at once. The collapsed capsule is a button "Show
+  navigation" with the state "Collapsed", and only one of the two sets of controls is in the composition at any time.
+  `LocalFloatingBarsState` is null where the bars do not float.
+
+  Where the content has scrolled under the top edge, the glass layouts draw a soft band behind the status bar with
+  a short fade below it (`TopScrollEdge`, `ScrollEdgeEffect.kt`), and `TopBarLayout` fades the edge under the top
+  bar (a draw modifier on the column of `TopBarLayout`, so the children keep their places and their sizes). The main
+  lists of Discover, Search, the library lists and the item pages report whether they are scrolled
+  (`ReportScrollEdge`, a `LazyListState` or a `LazyGridState`). The newest reporter that is still in the composition is the
+  active screen, because a screen that comes back is composed again and one that leaves is disposed. So the effect is
+  right for a scroll position that the screen restored and for a scroll that it made itself. A screen that does not
+  report (Browse, AI Radio, Settings, the similar artists sheet) falls back to an estimate from the motion of its
+  content. The effect is a gradient from the page background, because Haze has no masked blur. `ProvideGlass` gives
+  it to the glass layouts only, and the sources of the glass exist only while a glass control shows (not while the
+  keyboard hides the floating bars, nor beside the full player).
 - **Item artwork**: `MediaArtwork` (`ui/compose/common/items/`) draws the artwork of every item but an artist:
   a square with 8 dp corners and the type icon as the placeholder. `AppMediaItem.defaultIcon` gives the icon
   of each type. An artist is a circle (`ArtistImage`), and its grid labels are centered. Do not add a custom

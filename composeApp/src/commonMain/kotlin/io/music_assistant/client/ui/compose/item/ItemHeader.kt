@@ -99,10 +99,12 @@ import io.music_assistant.client.ui.compose.common.items.shareLinkMenuOption
 import io.music_assistant.client.ui.compose.common.items.toOverflowOption
 import io.music_assistant.client.ui.compose.common.painters.rememberPlaceholderPainter
 import io.music_assistant.client.ui.compose.common.providers.ProviderIconFetcher
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import io.music_assistant.client.ui.compose.search.SearchInput
 import io.music_assistant.client.ui.contentColorByLuminance
 import io.music_assistant.client.ui.inactive
 import io.music_assistant.client.ui.utils.WindowClass
+import io.music_assistant.client.ui.utils.clearOfVerticalBar
 import io.music_assistant.client.ui.utils.fadingEdges
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_export_playlist
@@ -195,26 +197,29 @@ fun ItemHeader(
             }
         }
 
-        if (WindowClass.isWide()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                image()
-                Column(modifier = Modifier.padding(start = 32.dp)) {
-                    textAndControls(TextAlign.Start)
+        // The wash runs under the strip of a vertical bar, and the content stays clear of it.
+        Column(modifier = Modifier.clearOfVerticalBar()) {
+            if (WindowClass.isWide()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    image()
+                    Column(modifier = Modifier.padding(start = 32.dp)) {
+                        textAndControls(TextAlign.Start)
+                    }
                 }
-            }
-            details(TextAlign.Start)
-        } else {
-            // Horizontal
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                image()
-                textAndControls(TextAlign.Center)
-                details(TextAlign.Center)
+                details(TextAlign.Start)
+            } else {
+                // Horizontal
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    image()
+                    textAndControls(TextAlign.Center)
+                    details(TextAlign.Center)
+                }
             }
         }
     }
@@ -255,6 +260,7 @@ internal fun ItemTopBar(
     // single-pass color change, in lockstep with the header gradient.
     Box(modifier = Modifier.background(barBg)) {
         TopAppBar(
+            windowInsets = topBarWindowInsets(),
             title = {
                 if (searchEnabled && query != null) {
                     SearchInput(

@@ -4,6 +4,7 @@
 - **Compose Multiplatform** - Cross-platform UI
 - **Material3** - Design system
 - **MaterialKolor** (5.0.1) - Makes a Material 3 color scheme from one seed color. The accent color setting takes only the primary group from it.
+- **Haze** (2.0.0, `haze` and `haze-blur`, `ui-utils` only) - Backdrop blur for the glass capsules on iPhone Duo (`Glass.kt`). 2.0.0 matches Compose 1.12.0; 2.1.0 needs Compose 1.12.2.
 - **Material Icons Extended** - Icon set
 - **FontAwesome / Tabler Icons** - Additional icons
 

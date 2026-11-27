@@ -30,6 +30,7 @@ import io.music_assistant.client.ui.compose.common.items.ROW_BADGE_SIZE
 import io.music_assistant.client.ui.compose.common.items.RowItem
 import io.music_assistant.client.ui.compose.common.items.TypeBadge
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
+import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_play
 import musicassistantclient.composeapp.generated.resources.ai_radio_empty
@@ -62,6 +63,7 @@ fun AiRadioScreen(
     TopBarLayout(
         topBar = {
             TopAppBar(
+                windowInsets = topBarWindowInsets(),
                 title = { Text(stringResource(Res.string.ai_radio_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

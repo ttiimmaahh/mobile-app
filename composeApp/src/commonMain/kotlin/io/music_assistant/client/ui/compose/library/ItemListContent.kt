@@ -41,6 +41,7 @@ import io.music_assistant.client.ui.compose.common.items.PlayHandler
 import io.music_assistant.client.ui.compose.common.items.PlaylistActions
 import io.music_assistant.client.ui.compose.common.items.ProgressActions
 import io.music_assistant.client.ui.compose.common.items.ProvideClickActions
+import io.music_assistant.client.ui.utils.ReportScrollEdge
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.cd_add_playlist
 import musicassistantclient.composeapp.generated.resources.library_empty
@@ -112,6 +113,7 @@ fun ItemListContent(
                                 EmptyState(onGlobalSearch)
                             } else {
                                 val gridState = rememberLazyGridState()
+                                ReportScrollEdge(gridState)
                                 AdaptiveMediaGrid(
                                     modifier = Modifier.fillMaxSize(),
                                     items = items,
