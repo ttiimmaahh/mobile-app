@@ -73,6 +73,7 @@ class QueueFactory(
                     audioProcessingChain = streamDetails?.audioProcessingChain,
                     origin = origin?.container?.let(mediaItemFactory::create),
                     addedByAutoplay = addedByAutoplay,
+                    isAvailable = available,
                 )
             } else {
                 Logger.w(

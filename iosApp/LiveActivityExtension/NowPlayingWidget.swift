@@ -5,7 +5,8 @@ import WidgetKit
 /// The Now Playing widget: the player that the user selected in the app, the device's own player
 /// included. The app writes a snapshot into the App Group container and reloads the timeline
 /// (`WidgetSnapshotWriter`); the widget never loads anything else. The position comes from the
-/// anchor of the snapshot (`ProgressView(timerInterval:)`), so playback needs no reload.
+/// anchor of the snapshot (`ProgressView(timerInterval:)`), and the next items of the queue come with
+/// it, so playback that goes on needs no reload and no running app.
 struct NowPlayingWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: NowPlayingWidgetConstants.kind, provider: NowPlayingProvider()) { entry in
@@ -36,36 +37,47 @@ struct NowPlayingEntry: TimelineEntry {
 
 struct NowPlayingProvider: TimelineProvider {
     static let refreshInterval: TimeInterval = 15 * 60
+    /// The entries of one timeline. Each holds a cover, and an extension has little memory.
+    static let maxEntries = 24
 
     func placeholder(in context: Context) -> NowPlayingEntry {
         NowPlayingEntry(date: Date(), snapshot: .sample, artwork: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (NowPlayingEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : load(at: Date()))
+        completion(context.isPreview ? placeholder(in: context) : load(at: Date(), limit: 1)[0])
     }
 
-    /// One entry, and a second at the date that a "playing" snapshot stops being believable, so
-    /// the widget shows it as not playing without the app. The app reloads for everything else, and
-    /// WidgetKit asks again after 15 minutes in case a reload was missed.
+    /// One entry for now, one for the start of each next item of the queue, and one for the date that
+    /// a "playing" snapshot stops being believable, so all of that shows without the app. The app
+    /// reloads for everything else. WidgetKit asks again after 15 minutes in case a reload was missed,
+    /// or later, halfway through the items that are already there: a reload costs budget, and the
+    /// second half covers a late one. A list that was cut at `maxEntries` asks before its last entry,
+    /// because more items follow it.
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
         let now = Date()
-        let first = load(at: now)
-        var entries = [first]
-        if let stale = first.content?.staleDate, stale > now {
-            entries.append(NowPlayingEntry(date: stale.addingTimeInterval(1), snapshot: first.snapshot, artwork: first.artwork))
-        }
-        // A reload that the app missed (it was suspended, or WidgetKit dropped it) is picked up later.
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+        let entries = load(at: now, limit: Self.maxEntries)
+        let halfway = max(now.addingTimeInterval(Self.refreshInterval), entries[(entries.count - 1) / 2].date)
+        let refresh = entries.count < Self.maxEntries ? halfway : min(halfway, entries[entries.count - 1].date)
+        completion(Timeline(entries: entries, policy: .after(refresh)))
     }
 
-    private func load(at date: Date) -> NowPlayingEntry {
+    /// The entries from `date` on. Never empty.
+    private func load(at date: Date, limit: Int) -> [NowPlayingEntry] {
         guard let store = NowPlayingSnapshotStore.forBundle(), let snapshot = store.read() else {
-            return NowPlayingEntry(date: date, snapshot: nil, artwork: nil)
+            return [NowPlayingEntry(date: date, snapshot: nil, artwork: nil)]
         }
-        let artwork = store.artworkURL(fileName: snapshot.artworkFileName)
-            .flatMap { UIImage(contentsOfFile: $0.path) }
-        return NowPlayingEntry(date: date, snapshot: snapshot, artwork: artwork)
+        // The tracks of an album share one cover.
+        var covers: [String: UIImage] = [:]
+        return snapshot.states(from: date, limit: limit).map { state in
+            let cover = state.snapshot.artworkFileName.flatMap { name -> UIImage? in
+                if let cached = covers[name] { return cached }
+                let image = store.artworkURL(fileName: name).flatMap { UIImage(contentsOfFile: $0.path) }
+                covers[name] = image
+                return image
+            }
+            return NowPlayingEntry(date: state.date, snapshot: state.snapshot, artwork: cover)
+        }
     }
 }
 

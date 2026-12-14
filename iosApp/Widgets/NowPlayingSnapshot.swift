@@ -27,6 +27,18 @@ enum WidgetCommandKind: String, Sendable {
     case previous
 }
 
+/// An item that the queue plays after the current one. The widget shows it at the end of the one before.
+struct NowPlayingUpcoming: Codable, Equatable {
+    var title: String
+    var subtitle: String?
+    /// Nil for a stream without a known length.
+    var durationSec: Double?
+    /// The file name of the cover in the container. The file may not be there yet.
+    var artworkFileName: String?
+    /// The playback speed that the item starts with.
+    var rate: Double = 1
+}
+
 /// The player that the app has selected, at `anchor`. The widget derives the position from the
 /// anchor, so the app writes a new snapshot only when something other than the position changes.
 struct NowPlayingSnapshot: Codable, Equatable {
@@ -55,6 +67,11 @@ struct NowPlayingSnapshot: Codable, Equatable {
     /// The file name of the cover in the container, or nil without one.
     var artworkFileName: String?
     var writtenAt: Date
+    /// What the queue plays next, in order. iOS suspends the app soon after it leaves the screen, so
+    /// the widget steps through these by itself (`resolved(at:)`). Nil in a file of an older version.
+    var upNext: [NowPlayingUpcoming]?
+    /// When a sleep timer stops the playback, or nil without one.
+    var stopsAt: Date?
 
     static func nothingPlaying(writtenAt: Date = Date()) -> NowPlayingSnapshot {
         NowPlayingSnapshot(
@@ -82,6 +99,60 @@ struct NowPlayingSnapshot: Codable, Equatable {
 
     /// When a snapshot that says "playing" stops being believable: the expected end plus a margin.
     var staleDate: Date? { expectedEnd?.addingTimeInterval(NowPlayingWidgetConstants.staleMargin) }
+
+    /// The snapshot as it stands at `date`, if the queue just played on since it was written: every
+    /// item that has ended by then gives way to the next one. A pause or a skip on another device
+    /// is not known until the app runs again. A paused snapshot does not move. A sleep timer pauses it.
+    func resolved(at date: Date) -> NowPlayingSnapshot {
+        var current = self
+        let stop = isPlaying ? stopsAt.flatMap { $0 <= date ? $0 : nil } : nil
+        let until = stop ?? date
+        while let end = current.expectedEnd, end <= until, let next = current.upNext?.first {
+            current.title = next.title
+            current.subtitle = next.subtitle
+            current.artworkFileName = next.artworkFileName
+            current.durationSec = next.durationSec
+            current.elapsedSec = 0
+            current.rate = next.rate
+            current.anchor = end
+            current.upNext = Array(current.upNext?.dropFirst() ?? [])
+        }
+        if let stop {
+            current.elapsedSec = current.elapsed(at: stop)
+            current.isPlaying = false
+            current.anchor = stop
+            current.stopsAt = nil
+        }
+        return current
+    }
+
+    /// What the widget shows from `date` on: the state at `date`, one state for the start of each
+    /// following item, and the state after the last one if its end is known, when the snapshot
+    /// stops being believable. At most `limit` states, because each one is drawn in advance.
+    func states(from date: Date, limit: Int) -> [(date: Date, snapshot: NowPlayingSnapshot)] {
+        var states = [(date: date, snapshot: resolved(at: date))]
+        while states.count < limit, let last = states.last, last.snapshot.isPlaying {
+            let end = last.snapshot.expectedEnd
+            if let stop = last.snapshot.stopsAt, stop <= end ?? .distantFuture {
+                states.append((date: stop, snapshot: last.snapshot.resolved(at: stop)))
+                break
+            }
+            guard let end else { break }
+            if last.snapshot.upNext?.isEmpty ?? true {
+                if let stale = last.snapshot.staleDate, stale > last.date {
+                    states.append((date: stale.addingTimeInterval(1), snapshot: last.snapshot))
+                }
+                break
+            }
+            states.append((date: end, snapshot: last.snapshot.resolved(at: end)))
+        }
+        return states
+    }
+
+    /// Every cover that this snapshot names.
+    var coverFileNames: Set<String> {
+        Set([artworkFileName].compactMap { $0 } + (upNext ?? []).compactMap(\.artworkFileName))
+    }
 
     /// Whether the player plays at `date`. A snapshot that says it plays, past the expected end of
     /// the media and the margin, is not trusted: the app is not running to write the next track.
@@ -197,6 +268,10 @@ struct NowPlayingSnapshotStore {
         )
     }
 
+    func hasArtwork(fileName: String) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent(fileName).path)
+    }
+
     func artworkURL(fileName: String?) -> URL? {
         fileName.map { directory.appendingPathComponent($0) }
     }
@@ -216,8 +291,8 @@ struct NowPlayingSnapshotStore {
 
 /// Publishes snapshots in the order that keeps the widget safe: the JSON first, then the cleanup of
 /// the covers. The widget can read the old JSON at any time, so a cover that it may still name
-/// must exist until a newer JSON is on disk: the cover of this snapshot and the one before stay,
-/// older covers go. "Nothing playing" is written before every cover is deleted.
+/// must exist until a newer JSON is on disk: the covers of this snapshot (the ones of the next
+/// items too) and the current one before it stay, older covers go. "Nothing playing" is written before every cover is deleted.
 struct NowPlayingPublisher {
     let store: NowPlayingSnapshotStore
     /// The last two covers that a snapshot named, newest first.
@@ -240,6 +315,6 @@ struct NowPlayingPublisher {
         if let cover = snapshot.artworkFileName {
             recentCovers = Array(([cover] + recentCovers.filter { $0 != cover }).prefix(2))
         }
-        store.removeArtwork(keeping: Set(recentCovers))
+        store.removeArtwork(keeping: snapshot.coverFileNames.union(recentCovers))
     }
 }

@@ -14,6 +14,8 @@ data class ServerQueueItem(
     @SerialName("streamdetails") val streamDetails: StreamDetails? = null,
     @SerialName("image") val image: ServerMediaItemImage? = null,
     // @SerialName("index") val index: Int
+    // False after the stream of the item failed to load. The server skips the item.
+    @SerialName("available") val available: Boolean = true,
     // Server 2.11 (schema 90) and newer; null for a lone track or a live stream.
     @SerialName("origin") val origin: ServerQueueItemOrigin? = null,
     // Schema 133 and newer: Autoplay added the item behind what the user picked. Absent before.

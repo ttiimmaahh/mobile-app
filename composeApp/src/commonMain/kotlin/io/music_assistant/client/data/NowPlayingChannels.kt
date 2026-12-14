@@ -248,7 +248,7 @@ internal fun nowPlayingTogglesEnabled(
     isRadio: Boolean = false,
 ): Boolean = !isDynamicPlaylist && !isLongFormContent && !isRadio
 
-private fun PlayableItem.toNowPlayingTrack(): NowPlayingTrack = NowPlayingTrack(
+internal fun PlayableItem.toNowPlayingTrack(): NowPlayingTrack = NowPlayingTrack(
     mediaItemId = itemId,
     title = displayName,
     artist = subtitle,

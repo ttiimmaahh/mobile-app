@@ -463,21 +463,32 @@ actual class PlatformFeature {
   `MainDataSource.nowPlayingWidgetContent` (`nowPlayingWidgetFlow`, `data/liveactivity/`) is cold. It maps the
   selected player with `buildLiveActivityContent`, so queue items, external sources and the radio and long-form
   rules are the same as in the Live Activity. A player shows if it is reachable and has media (a current queue item, or a source with a title). An idle player keeps its item, because some players (AirPlay) report idle as soon as they pause, and the widget must still offer Play. The Live Activity does not show an idle player. There is
-  no paused timeout. Playback that just goes on is not a new value (`sameWidgetContent`), a seek, a pause or new
-  media is. `KmpHelper.observeNowPlayingWidget` gives `NowPlayingWidgetUpdate`, with the same `isConfirmed` rule.
+  no paused timeout. Playback that just goes on is not a new value (`sameWidgetContent`), a seek, a pause, new
+  media or another queue is. `KmpHelper.observeNowPlayingWidget` gives `NowPlayingWidgetUpdate`, with the same `isConfirmed` rule.
+
+  iOS suspends the app soon after it leaves the screen, unless the built-in player plays. So the app cannot
+  tell the widget about the next track of a remote player. The content therefore carries the next items of the
+  queue (`upcomingTracks`, 40 at most), and the flow keeps them loaded with a `QueueWindow` while iOS collects it.
+  The list ends at an item without a length, at a gap in the loaded pages and at the end of the queue. A radio
+  stream and an external source have none. `NowPlayingSnapshot.resolved(at:)` steps through the items by their
+  length and speed, and `states(from:limit:)` gives one timeline entry for each start (24 at most). A sleep timer
+  pauses the widget at its end (`stopsAtSec`), and a timer for the end of the item or the chapter gives no next items. Three things are not
+  known until the app runs again: a pause or a skip from another device, an item that another client added, and
+  the items that the server adds to a dynamic playlist. The server keeps only a few items ahead there.
 
   `WidgetSnapshotWriter` (Swift, `iosApp/Widgets/`) writes `now-playing.json` (`NowPlayingSnapshot`) and a 300 px
-  cover JPEG into the group container. The cover comes through `NativeArtworkLoader` and changes only with the
-  media item. `NowPlayingPublisher` keeps the order that is safe for a widget that reads at any time: the JSON
-  first, then the cleanup. The cover of the snapshot and the one before it stay, older covers go, and "nothing
+  cover JPEG into the group container. The covers come through `NativeArtworkLoader`, one at a time: the cover of the current
+  item first, then the missing covers of the next items. The file name follows the cover URL. When the app enters
+  the background, a background task holds until the covers are there. `NowPlayingPublisher` keeps the order that is safe for a widget that reads at any time: the JSON
+  first, then the cleanup. The covers that the snapshot names and the one before it stay, older covers go, and "nothing
   playing" is written before every cover is deleted. The widget draws without a cover if the file is missing.
   The writer calls `reloadTimelines` at most once every 2 s, with a trailing call. A reload that waits for a new
   cover holds for 0.5 s at most, so the text and the cover go out in one reload. Two cases do not wait: the app
   enters the background with a reload pending (inside a background task), and the first write after a widget
   button. The widget never loads anything else. It derives the position from the anchor of the snapshot
   (`ProgressView(timerInterval:)`), so playback needs no reload. A snapshot that says "playing" is shown as
-  paused 30 s after the expected end of the media, because a suspended app cannot write the next track. The
-  timeline has a second entry at that time, and its policy is `.after(15 min)`, so a missed reload is picked up.
+  paused 30 s after the expected end of the last known item. The timeline has an entry at that time. Its policy
+  is `.after(15 min)`, or halfway through its entries if that is later, so a missed reload is picked up.
   A tap opens `musicassistant://app/players?player=<id>`. "No content" is "nothing playing" once the player
   list is ready, or when the user signed out (`Disconnected.ByUser`) or has no server (`NoServerData`), which
   empties the list for good. A background or error disconnect keeps the last snapshot.

@@ -13,9 +13,12 @@ import WidgetKit
 ///   derives the rest.
 /// - "No content" is "nothing playing" only when Kotlin confirms it (the list is ready, or the
 ///   user signed out). Before that it means "unknown", and the last snapshot stays.
-/// - The cover comes from the shared artwork pipeline (`NativeArtworkLoader`), as a JPEG of
-///   300 px, and changes only when the media item changes. The JSON is always written before
-///   older covers are deleted (`NowPlayingPublisher`).
+/// - The snapshot carries the next items of the queue too, because iOS suspends the app soon after
+///   it leaves the screen. The widget steps through them without the app.
+/// - The covers come from the shared artwork pipeline (`NativeArtworkLoader`), as JPEGs of
+///   300 px: the one of the current item first, then the ones of the next items. The JSON names
+///   a cover before it is there, and the widget draws without it until then. The JSON is always
+///   written before older covers are deleted (`NowPlayingPublisher`).
 /// - `reloadTimelines` is called at most once every 2 s. Calls inside the window collapse into
 ///   one call at its end. Two cases do not wait: the app enters the background with a reload
 ///   pending, and the first write after a widget button (so the reload that WidgetKit does
@@ -42,15 +45,25 @@ final class WidgetSnapshotWriter {
     /// arrival, so the snapshot anchors at that date.
     private var latest: LiveActivityContent?
     private var latestIsLocal = false
+    private var latestUpNext: [UpcomingTrack] = []
+    private var latestStopsAt: Date?
     private var latestArrival = Date()
 
-    /// The cover of the latest content. `artworkKey` names the media item it belongs to.
-    /// `artworkRequest` identifies the newest load, so a late result of an older one is dropped.
+    /// The cover URL of the latest content. `artworkKey` names the media item it belongs to, and
+    /// `artworkPending` is true until its load ends.
+    private var currentCover: String?
     private var artworkKey: String?
-    private var artworkFileName: String?
     private var artworkPending = false
-    private var artworkLoad: ComposeApp.Cancellable?
-    private var artworkRequest: UInt64 = 0
+
+    /// The cover URLs that wait, and the one that loads. `coverRequest` identifies the newest
+    /// load, so a late result of an older one is dropped.
+    private var coverQueue: [String] = []
+    private var loadingCover: String?
+    private var coverLoad: ComposeApp.Cancellable?
+    private var coverRequest: UInt64 = 0
+    /// Covers of next items were written since the last reload.
+    private var upcomingCoversWritten = false
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     private var reloadTask: Task<Void, Never>?
     private var lastReload = Date.distantPast
@@ -70,7 +83,7 @@ final class WidgetSnapshotWriter {
             NotificationCenter.default.addObserver(
                 forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                Task { @MainActor in self?.flushReload() }
+                Task { @MainActor in self?.enteredBackground() }
             },
         ]
         subscription = KmpHelper.shared.observeNowPlayingWidget { [weak self] update in
@@ -90,19 +103,28 @@ final class WidgetSnapshotWriter {
         let content = widget.content
         latest = content
         latestIsLocal = widget.isLocal
+        latestUpNext = widget.upNext
+        latestStopsAt = widget.stopsAtSec.map { Date(timeIntervalSince1970: $0.doubleValue) }
         latestArrival = Date()
-        loadArtwork(for: content)
+        queueCovers(for: content, upNext: widget.upNext)
+        // Before the covers: without a cover to load, the background task ends, and the reload of
+        // this snapshot must go out first.
         writeSnapshot()
+        loadNextCover()
     }
 
     /// Nothing plays: the widget shows its quiet state. The JSON goes first, then the covers.
     private func clear() {
         latest = nil
-        cancelArtwork()
+        latestUpNext = []
+        latestStopsAt = nil
+        cancelCovers()
+        currentCover = nil
         artworkKey = nil
-        artworkFileName = nil
         artworkPending = false
+        upcomingCoversWritten = false
         publish(NowPlayingSnapshot.nothingPlaying())
+        finishBackgroundWork()
     }
 
     // MARK: - Command
@@ -142,8 +164,18 @@ final class WidgetSnapshotWriter {
                 canTogglePlayback: content.canTogglePlayback,
                 canSkipNext: content.canSkipNext,
                 canSkipPrevious: content.canSkipPrevious,
-                artworkFileName: artworkFileName,
-                writtenAt: Date()
+                artworkFileName: Self.coverFileName(forUrl: currentCover),
+                writtenAt: Date(),
+                upNext: latestUpNext.map {
+                    NowPlayingUpcoming(
+                        title: $0.title,
+                        subtitle: $0.subtitle,
+                        durationSec: $0.durationSec?.doubleValue,
+                        artworkFileName: Self.coverFileName(forUrl: $0.artworkUrl),
+                        rate: $0.rate
+                    )
+                },
+                stopsAt: latestStopsAt
             )
         )
     }
@@ -166,53 +198,90 @@ final class WidgetSnapshotWriter {
 
     // MARK: - Artwork
 
-    private func cancelArtwork() {
-        artworkRequest &+= 1
-        artworkLoad?.cancel()
-        artworkLoad = nil
+    /// The name follows the URL, so the tracks of an album share one file, and a cover that was
+    /// loaded for a next item is there when that item plays.
+    private static func coverFileName(forUrl url: String?) -> String? {
+        url.flatMap { $0.isEmpty ? nil : $0 }.map(NowPlayingSnapshotStore.artworkFileName(forKey:))
     }
 
-    /// Loads the cover of a new media item. The cover of the item before stays out of the
-    /// snapshot at once, because a wrong cover is worse than none. The same item keeps its file.
-    private func loadArtwork(for content: LiveActivityContent) {
-        let url = content.artworkUrl.flatMap { $0.isEmpty ? nil : $0 }
-        let key = url.map { "\(content.mediaItemId)|\($0)" }
-        guard key != artworkKey else { return }
+    private func cancelCovers() {
+        coverRequest &+= 1
+        coverLoad?.cancel()
+        coverLoad = nil
+        loadingCover = nil
+        coverQueue = []
+    }
+
+    /// Queues the covers that the snapshot names and that are not there yet: the current one first,
+    /// then the ones of the next items in their order. The cover of a new media item always loads,
+    /// because the image behind its URL can be a new one.
+    private func queueCovers(for content: LiveActivityContent, upNext: [UpcomingTrack]) {
+        guard let store = publisher?.store else { return }
+        let current = content.artworkUrl.flatMap { $0.isEmpty ? nil : $0 }
+        let key = current.map { "\(content.mediaItemId)|\($0)" }
+        let isNewItem = key != artworkKey
         artworkKey = key
-        artworkFileName = nil
-        artworkPending = false
-        cancelArtwork()
-        guard let key, let url, let store = publisher?.store else { return }
-        artworkPending = true
-        let fileName = NowPlayingSnapshotStore.artworkFileName(forKey: key)
-        let request = artworkRequest
-        artworkLoad = NativeArtworkLoader.loadArtwork(urlString: url) { [weak self] image in
-            guard let image else {
-                Task { @MainActor in self?.artworkFailed(request: request) }
-                return
-            }
+        currentCover = current
+
+        var wanted: [String] = []
+        if let current, isNewItem || artworkPending { wanted.append(current) }
+        for url in upNext.compactMap(\.artworkUrl) where !url.isEmpty && !wanted.contains(url) {
+            if let name = Self.coverFileName(forUrl: url), !store.hasArtwork(fileName: name) { wanted.append(url) }
+        }
+        artworkPending = current != nil && wanted.first == current
+        // A running load goes on if it is still wanted, unless the current cover has to wait for it.
+        if let loading = loadingCover, wanted.contains(loading), loading == wanted.first || !artworkPending {
+            coverQueue = wanted.filter { $0 != loading }
+        } else {
+            cancelCovers()
+            coverQueue = wanted
+        }
+    }
+
+    /// One load at a time: the covers of the next items are not urgent.
+    private func loadNextCover() {
+        guard loadingCover == nil else { return }
+        guard let store = publisher?.store, !coverQueue.isEmpty else {
+            coversDone()
+            return
+        }
+        let url = coverQueue.removeFirst()
+        guard let fileName = Self.coverFileName(forUrl: url) else { return loadNextCover() }
+        loadingCover = url
+        coverRequest &+= 1
+        let request = coverRequest
+        coverLoad = NativeArtworkLoader.loadArtwork(urlString: url) { [weak self] image in
             // Resizing and encoding is real work. It does not belong on the main actor.
             Task.detached(priority: .utility) {
-                let data = Self.jpegData(from: image)
-                let written = data.flatMap { (try? store.writeArtwork($0, fileName: fileName)) != nil }
-                await self?.artworkReady(fileName: written == true ? fileName : nil, request: request)
+                let data = image.flatMap(Self.jpegData)
+                let written = data.flatMap { try? store.writeArtwork($0, fileName: fileName) } != nil
+                await self?.coverFinished(url: url, written: written, request: request)
             }
         }
     }
 
-    private func artworkFailed(request: UInt64) {
-        guard request == artworkRequest else { return }
-        artworkPending = false
+    private func coverFinished(url: String, written: Bool, request: UInt64) {
+        // A newer load, a new track or a clear has made this result stale.
+        guard request == coverRequest else { return }
+        loadingCover = nil
+        coverLoad = nil
+        if url == currentCover {
+            artworkPending = false
+            if written { writeSnapshot() }
+        } else if written {
+            upcomingCoversWritten = true
+        }
+        loadNextCover()
     }
 
-    private func artworkReady(fileName: String?, request: UInt64) {
-        // A newer load, a new track or a clear has made this result stale.
-        guard request == artworkRequest else { return }
-        artworkPending = false
-        guard let fileName else { return }
-        artworkFileName = fileName
-        // The JSON that names the cover goes first. The publisher deletes older covers after it.
-        writeSnapshot()
+    /// Every cover is there, or failed. The snapshot names them already, so the widget only has to
+    /// draw again, once for all of them.
+    private func coversDone() {
+        if upcomingCoversWritten {
+            upcomingCoversWritten = false
+            scheduleReload()
+        }
+        finishBackgroundWork()
     }
 
     private nonisolated static func jpegData(from image: UIImage) -> Data? {
@@ -230,12 +299,25 @@ final class WidgetSnapshotWriter {
 
     /// The app goes to the background: a reload that still waits for its window goes out now,
     /// because a suspended app cannot do it later. The background task keeps the process alive
-    /// for the call.
-    private func flushReload() {
-        guard reloadTask != nil else { return }
-        let task = UIApplication.shared.beginBackgroundTask(withName: "widget-reload")
-        reloadNow()
-        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+    /// for the call, and for the covers of the next items that are not there yet.
+    private func enteredBackground() {
+        guard reloadTask != nil || loadingCover != nil, backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "widget-snapshot") { [weak self] in
+            // Called on the main thread, shortly before iOS suspends the app.
+            MainActor.assumeIsolated { self?.finishBackgroundWork() }
+        }
+        if reloadTask != nil { reloadNow() }
+        if loadingCover == nil { finishBackgroundWork() }
+    }
+
+    private func finishBackgroundWork() {
+        guard backgroundTask != .invalid else { return }
+        if reloadTask != nil || upcomingCoversWritten {
+            upcomingCoversWritten = false
+            reloadNow()
+        }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     /// Asks WidgetKit to draw the widget again, at most once every `minReloadInterval`. A call

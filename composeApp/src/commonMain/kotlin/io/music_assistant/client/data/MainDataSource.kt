@@ -109,6 +109,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -374,7 +376,7 @@ class MainDataSource(
             ?.let(queueFactory::createTrackList)
 
     /** The owners of the standing windows of the system media surfaces in [queueItemsStore]. */
-    private enum class SystemWindow { LOCAL_PLAYER, NOW_PLAYING }
+    private enum class SystemWindow { LOCAL_PLAYER, NOW_PLAYING, WIDGET }
 
     /** A queue list shows the rows of [window], or nothing when it is null. [owner] is the list. */
     fun setQueueWindow(owner: Any, window: QueueWindow?) = queueItemsStore.setWindow(owner, window)
@@ -568,13 +570,18 @@ class MainDataSource(
      * What the iOS Now Playing widgets show: the selected player of the app, local or remote,
      * paused included. A missing content only counts as an answer once the session and the
      * player list are ready, like [liveActivityContent]. Cold, so only a collector (iOS) pays
-     * for it. See `nowPlayingWidgetFlow`.
+     * for it. While it is collected, the next items of the queue stay loaded, because the widget
+     * gets them in advance. See `nowPlayingWidgetFlow`.
      */
     val nowPlayingWidgetContent: Flow<NowPlayingWidgetUpdate> by lazy {
         val content = nowPlayingWidgetFlow(
             selected = combine(_playersData, _selectedPlayerId) { state, id ->
                 id?.let { (state as? DataState.Data)?.data?.byId(it) }
-            },
+            }
+                .onEach { data ->
+                    queueItemsStore.setWindow(SystemWindow.WIDGET, data?.queueInfo?.let(QueueWindow::system))
+                }
+                .onCompletion { queueItemsStore.setWindow(SystemWindow.WIDGET, null) },
             positionTracker = positionTracker,
             chapterProgressEnabled = { userPreferences.isChapterProgressEnabled },
         )

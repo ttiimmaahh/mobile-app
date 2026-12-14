@@ -3,7 +3,14 @@ package io.music_assistant.client.data.liveactivity
 import io.music_assistant.client.data.PlayerPositionTracker
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.PlayerSource
+import io.music_assistant.client.data.model.client.Queue
+import io.music_assistant.client.data.model.client.QueueItems
+import io.music_assistant.client.data.model.client.QueueTrack
+import io.music_assistant.client.data.model.client.RepeatMode
+import io.music_assistant.client.data.model.client.items.PlayableItem
+import io.music_assistant.client.data.model.client.testRadio
 import io.music_assistant.client.data.model.client.testTrack
+import io.music_assistant.client.data.model.server.SleepTimerMode
 import io.music_assistant.client.ui.compose.common.DataState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -175,6 +182,103 @@ class NowPlayingWidgetFlowTest {
         val remoteOne = AnchoredWidgetContent(NowPlayingWidgetContent(content, isLocal = false), 0)
         assertFalse(sameWidgetContent(local, remoteOne))
         assertTrue(sameWidgetContent(local, local))
+    }
+}
+
+/** The widget steps through these tracks while the app is suspended, so a wrong one shows a wrong title. */
+class UpcomingTracksTest {
+    private fun track(name: String, duration: Double? = 200.0) = testTrack().copy(name = name, duration = duration)
+
+    private fun queueTrack(track: PlayableItem, isPlayable: Boolean = true) =
+        QueueTrack(id = "", track = track, isPlayable = isPlayable, format = null, provider = null)
+
+    private fun playing(
+        items: List<QueueTrack>,
+        index: Int = 0,
+        repeat: RepeatMode = RepeatMode.OFF,
+        base: PlayerData = remote(item = items[index].track),
+    ): PlayerData {
+        val info = assertNotNull(base.queueInfo).copy(currentIndex = index, repeatMode = repeat, itemCount = items.size)
+        val numbered = items.mapIndexed { i, item -> item.copy(id = "qi-$i") }
+        return base.copy(queue = DataState.Data(Queue(info, QueueItems.of(numbered))))
+    }
+
+    private fun PlayerData.titles(limit: Int = WIDGET_UP_NEXT_LIMIT) = upcomingTracks(limit).map { it.title }
+
+    private val abc = listOf("A", "B", "C").map { queueTrack(track(it)) }
+
+    @Test
+    fun theItemsAfterTheCurrentOneFollowInQueueOrder() {
+        assertEquals(listOf("B", "C"), playing(abc).titles())
+        assertEquals(listOf("C"), playing(abc, index = 1).titles())
+        assertEquals(emptyList(), playing(abc, index = 2).titles())
+    }
+
+    @Test
+    fun repeatAllWrapsAndRepeatOneStays() {
+        assertEquals(listOf("C", "A", "B", "C"), playing(abc, index = 1, repeat = RepeatMode.ALL).titles(limit = 4))
+        assertEquals(listOf("B", "B"), playing(abc, index = 1, repeat = RepeatMode.ONE).titles(limit = 2))
+    }
+
+    @Test
+    fun anItemThatTheServerSkipsIsLeftOut() {
+        val items = listOf(abc[0], queueTrack(track("broken"), isPlayable = false), abc[2])
+        assertEquals(listOf("C"), playing(items).titles())
+    }
+
+    @Test
+    fun anItemWhoseStreamFailedIsLeftOut() {
+        assertEquals(listOf("C"), playing(listOf(abc[0], abc[1].copy(isAvailable = false), abc[2])).titles())
+    }
+
+    @Test
+    fun musicAfterAFasterItemPlaysAtNormalSpeed() {
+        val base = playing(abc)
+        val queue = assertNotNull((base.queue as? DataState.Data)?.data)
+        val fast = base.copy(queue = DataState.Data(queue.copy(info = queue.info.copy(playbackSpeed = 2.0))))
+        assertEquals(listOf(1.0, 1.0), fast.upcomingTracks().map { it.rate })
+    }
+
+    @Test
+    fun nothingFollowsWhenTheSleepTimerStopsAtTheEndOfTheItem() {
+        val data = playing(abc)
+        fun withTimer(mode: SleepTimerMode) = data.copy(player = data.player.copy(sleepTimerMode = mode))
+        assertEquals(emptyList(), withTimer(SleepTimerMode.END_OF_ITEM).titles())
+        assertEquals(listOf("B", "C"), withTimer(SleepTimerMode.DURATION).titles())
+    }
+
+    @Test
+    fun theListEndsWhereTheNextStartIsNotKnown() {
+        val unknownLength = listOf(abc[0], queueTrack(track("B", duration = null)), abc[2])
+        assertEquals(listOf("B"), playing(unknownLength).titles())
+        assertNull(playing(unknownLength).upcomingTracks().last().durationSec)
+
+        // Page 2 of the queue is not loaded: a gap must not be jumped over.
+        val gap = playing(abc)
+        val queue = assertNotNull((gap.queue as? DataState.Data)?.data)
+        val loaded = gap.copy(queue = DataState.Data(queue.copy(items = queue.items.filterIndices { it != 1 })))
+        assertEquals(emptyList(), loaded.titles())
+    }
+
+    @Test
+    fun theEndOfASongInARadioStreamStartsNoQueueItem() {
+        assertEquals(emptyList(), playing(listOf(queueTrack(testRadio()), abc[1])).titles())
+    }
+
+    @Test
+    fun anExternalSourceHasNoUpcomingTracks() {
+        val source = PlayerSource(id = "spotify://connect", name = "Spotify")
+        val base = remote(activeSource = source.id, sources = listOf(source), media = media("Song", "Band"))
+        assertEquals(emptyList(), playing(abc, base = base).titles())
+    }
+
+    @Test
+    fun anotherQueueBehindTheSameTrackIsANewValue() {
+        val content = buildLiveActivityContent(remote(), PlayerPositionTracker(), chapterProgressEnabled = false)
+        assertNotNull(content)
+        fun widget(next: List<UpcomingTrack>) = AnchoredWidgetContent(NowPlayingWidgetContent(content, false, next), 0)
+        assertTrue(sameWidgetContent(widget(playing(abc).upcomingTracks()), widget(playing(abc).upcomingTracks())))
+        assertFalse(sameWidgetContent(widget(playing(abc).upcomingTracks()), widget(emptyList())))
     }
 }
 

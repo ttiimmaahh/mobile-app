@@ -96,6 +96,100 @@ final class NowPlayingSnapshotTests: XCTestCase {
         XCTAssertFalse(paused.effectiveIsPlaying(at: anchor.addingTimeInterval(10_000)))
     }
 
+    // MARK: - Next items
+
+    /// 150 s of the current item are left at the anchor, then 100 s of B, then C without a length.
+    private func queue() -> NowPlayingSnapshot {
+        var value = playing()
+        value.upNext = [
+            NowPlayingUpcoming(title: "B", subtitle: "Band B", durationSec: 100, artworkFileName: "artwork-bbbb.jpg"),
+            NowPlayingUpcoming(title: "C", subtitle: nil, durationSec: nil, artworkFileName: nil),
+        ]
+        return value
+    }
+
+    func testTheNextItemShowsAtTheEndOfTheCurrentOneWithoutTheApp() throws {
+        XCTAssertEqual(queue().resolved(at: anchor.addingTimeInterval(149)).title, "Song")
+
+        let second = queue().resolved(at: anchor.addingTimeInterval(160))
+        XCTAssertEqual(second.title, "B")
+        XCTAssertEqual(second.subtitle, "Band B")
+        XCTAssertEqual(second.artworkFileName, "artwork-bbbb.jpg")
+        XCTAssertEqual(try XCTUnwrap(second.elapsed(at: anchor.addingTimeInterval(160))), 10, accuracy: 0.001)
+        XCTAssertTrue(second.effectiveIsPlaying(at: anchor.addingTimeInterval(240)))
+
+        let third = queue().resolved(at: anchor.addingTimeInterval(5_000))
+        XCTAssertEqual(third.title, "C")
+        XCTAssertNil(third.artworkFileName, "the cover of the item before would be wrong")
+        XCTAssertNil(third.playbackInterval, "no length, no bar")
+    }
+
+    func testAPausedQueueDoesNotMove() {
+        var paused = queue()
+        paused.isPlaying = false
+        XCTAssertEqual(paused.resolved(at: anchor.addingTimeInterval(5_000)), paused)
+        XCTAssertEqual(paused.states(from: anchor, limit: 10).count, 1)
+    }
+
+    func testStatesStartAtEachTrackChange() {
+        let states = queue().states(from: anchor, limit: 10)
+        XCTAssertEqual(states.map(\.snapshot.title), ["Song", "B", "C"])
+        XCTAssertEqual(states.map(\.date), [0, 150, 250].map { anchor.addingTimeInterval($0) })
+        XCTAssertEqual(queue().states(from: anchor, limit: 2).count, 2)
+    }
+
+    func testAfterTheLastItemTheSnapshotIsNotTrusted() throws {
+        var value = queue()
+        value.upNext?.removeLast()
+        let states = value.states(from: anchor, limit: 10)
+        XCTAssertEqual(states.map(\.snapshot.title), ["Song", "B", "B"])
+        let last = try XCTUnwrap(states.last)
+        XCTAssertEqual(last.date, anchor.addingTimeInterval(250 + NowPlayingWidgetConstants.staleMargin + 1))
+        XCTAssertFalse(last.snapshot.effectiveIsPlaying(at: last.date))
+        // A timeline that is asked for after that has the one state, and does not loop.
+        XCTAssertEqual(value.states(from: anchor.addingTimeInterval(9_000), limit: 10).count, 1)
+    }
+
+    func testAFileWithoutNextItemsStillReads() throws {
+        let store = try temporaryStore()
+        try store.write(playing())
+        let url = store.directory.appendingPathComponent(NowPlayingWidgetConstants.snapshotFileName)
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("upNext"), "the format of an older version")
+        XCTAssertEqual(store.read()?.title, "Song")
+    }
+
+    func testTheNextItemPlaysAtItsOwnSpeed() {
+        var value = queue()
+        value.rate = 2
+        XCTAssertEqual(value.resolved(at: anchor.addingTimeInterval(76)).title, "B")
+        XCTAssertEqual(value.resolved(at: anchor.addingTimeInterval(76)).expectedEnd, anchor.addingTimeInterval(175))
+    }
+
+    func testASleepTimerPausesTheWidgetAtItsEnd() throws {
+        var value = queue()
+        value.stopsAt = anchor.addingTimeInterval(200)
+        let states = value.states(from: anchor, limit: 10)
+        XCTAssertEqual(states.map(\.snapshot.title), ["Song", "B", "B"])
+        let last = try XCTUnwrap(states.last)
+        XCTAssertEqual(last.date, anchor.addingTimeInterval(200))
+        XCTAssertFalse(last.snapshot.isPlaying)
+        XCTAssertEqual(last.snapshot.elapsed(at: last.date.addingTimeInterval(500)), 50)
+        // A timeline that is asked for later stays there.
+        let later = value.states(from: anchor.addingTimeInterval(1000), limit: 10)
+        XCTAssertEqual(later.map(\.snapshot.title), ["B"])
+        XCTAssertEqual(later.first?.snapshot.isPlaying, false)
+    }
+
+    func testPublisherKeepsTheCoversOfTheNextItems() throws {
+        let store = try temporaryStore()
+        var publisher = NowPlayingPublisher(store: store)
+        try store.writeArtwork(Data([1]), fileName: "artwork-bbbb.jpg")
+        try store.writeArtwork(Data([1]), fileName: "artwork-old.jpg")
+        try publisher.publish(queue())
+        XCTAssertTrue(try exists(store, "artwork-bbbb.jpg"))
+        XCTAssertFalse(try exists(store, "artwork-old.jpg"))
+    }
+
     // MARK: - Time
 
     func testPositionAdvancesWhilePlayingByTheRate() throws {

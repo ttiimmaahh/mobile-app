@@ -22,6 +22,8 @@ data class QueueTrack(
     val origin: AppMediaItem? = null,
     /** Autoplay added the item behind what the user picked. A move makes the item the user's. */
     val addedByAutoplay: Boolean = false,
+    /** False if the server could not load the stream of this item. The server then skips it. */
+    val isAvailable: Boolean = true,
 )
 
 enum class QualityTier {
