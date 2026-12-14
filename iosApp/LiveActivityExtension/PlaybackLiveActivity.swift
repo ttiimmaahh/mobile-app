@@ -20,6 +20,9 @@ struct PlaybackLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     TitleBlock(state: context.state)
                 }
+                DynamicIslandExpandedRegion(.trailing) {
+                    RefreshButton()
+                }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
                         ProgressBar(state: context.state, isStale: context.isStale)
@@ -49,6 +52,7 @@ private struct LockScreenView: View {
                 ArtworkView(data: state.thumbnail, size: 56)
                 TitleBlock(state: state)
                 Spacer(minLength: 0)
+                RefreshButton()
             }
             ProgressBar(state: state, isStale: isStale)
             TransportButtons(playerId: attributes.playerId, state: state)
@@ -133,7 +137,7 @@ private struct ProgressBar: View {
 
     var body: some View {
         if isStale {
-            Text("Open to refresh")
+            Text("May be out of date")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,6 +150,21 @@ private struct ProgressBar: View {
                 .tint(.white)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// Wakes the app to bring the activity up to date. Nothing else can while the app is suspended, so a skip on
+/// another device does not show until then.
+private struct RefreshButton: View {
+    var body: some View {
+        Button(intent: RefreshNowPlayingIntent()) {
+            Image(systemName: "arrow.clockwise")
+                .font(.footnote.weight(.semibold))
+                .frame(width: 30, height: 30)
+                .background(.white.opacity(0.15), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Refresh")
     }
 }
 

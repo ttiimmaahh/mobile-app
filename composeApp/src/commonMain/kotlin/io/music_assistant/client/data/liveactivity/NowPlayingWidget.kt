@@ -52,8 +52,16 @@ data class UpcomingTrack(
     val rate: Double,
 )
 
-/** What the Swift side gets: [content], or null for "nothing playing". See [LiveActivityUpdate]. */
-data class NowPlayingWidgetUpdate(val content: NowPlayingWidgetContent?, val isConfirmed: Boolean)
+/**
+ * What the Swift side gets: [content], or null for "nothing playing". See [LiveActivityUpdate].
+ * [playerId] is the selected player, also while it plays nothing, so that the widget can ask the
+ * server about it later. Null without a selection and after a sign-out.
+ */
+data class NowPlayingWidgetUpdate(
+    val content: NowPlayingWidgetContent?,
+    val isConfirmed: Boolean,
+    val playerId: String?,
+)
 
 /**
  * The player that the widgets show, or null for "nothing playing": no selection, an unreachable

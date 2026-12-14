@@ -1,6 +1,13 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "May be out of date" : {
+      "comment" : "Shown in place of the progress bar when the Live Activity could not be updated for a while.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "May be out of date" } }
+      }
+    },
     "Next track" : {
       "comment" : "VoiceOver label of the next button of the Live Activity.",
       "extractionState" : "manual",
@@ -20,13 +27,6 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Now Playing" } }
-      }
-    },
-    "Open to refresh" : {
-      "comment" : "Shown in place of the progress bar when the Live Activity could not be updated for a while.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open to refresh" } }
       }
     },
     "Pause" : {
@@ -69,6 +69,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Shows what the player that you selected in the app plays, with playback buttons." } }
+      }
+    },
+    "Refresh" : {
+      "comment" : "VoiceOver label of the refresh button of the widget and the Live Activity.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh" } }
       }
     },
     "Stop" : {

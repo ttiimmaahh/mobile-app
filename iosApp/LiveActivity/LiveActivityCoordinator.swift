@@ -19,7 +19,7 @@ import UIKit
 /// - In the background, with no local playback, iOS suspends the app and the activity cannot
 ///   be updated. So the last update carries a stale date: the expected end of the track plus a
 ///   margin while it plays, the end of the pause timeout while it is paused. A stale activity
-///   shows "Open to refresh". Only the server (push) could end an activity while the app is
+///   says that it may be out of date, and its refresh button wakes the app. Only the server (push) could end an activity while the app is
 ///   suspended, and the app does not use push, so a paused card can stay on screen past its
 ///   10 minutes until the app runs again.
 @MainActor
@@ -195,6 +195,12 @@ final class LiveActivityCoordinator {
     }
 
     // MARK: - Button feedback
+
+    /// The refresh button: put the latest content on the activity now, with a new stale date. The
+    /// content is fresh, because the session was woken before this.
+    func refresh() {
+        scheduleApply(immediately: true)
+    }
 
     /// A button command starts: keep the activity until it finishes.
     func commandStarted() {

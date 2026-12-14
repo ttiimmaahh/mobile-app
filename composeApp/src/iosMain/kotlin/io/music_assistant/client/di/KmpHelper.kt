@@ -41,7 +41,9 @@ import io.music_assistant.client.data.liveactivity.LiveActivityCommand
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
 import io.music_assistant.client.data.liveactivity.WidgetCommand
+import io.music_assistant.client.data.liveactivity.WidgetServerUpdate
 import io.music_assistant.client.data.liveactivity.widgetPlayerAction
+import io.music_assistant.client.data.liveactivity.widgetServerFlow
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.QueueOption
@@ -143,6 +145,9 @@ private const val APP_INTENT_LOOKUP_TIMEOUT_MS = 10_000L
 
 /** One budget for a Live Activity button: the session, the player list and the request. */
 private const val LIVE_ACTIVITY_COMMAND_TIMEOUT_MS = 15_000L
+
+/** Short, because the widget asks the server by itself if the app cannot reach it. */
+private const val WIDGET_REFRESH_TIMEOUT_MS = 6_000L
 
 /**
  * KmpHelper - Bridge for accessing Koin dependencies from Swift
@@ -406,6 +411,39 @@ object KmpHelper : KoinComponent {
             mainDataSource.nowPlayingWidgetContent.collect { onChanged(it) }
         }
         return Cancellable { job.cancel() }
+    }
+
+    /**
+     * Subscribe to the server that the widget may ask by itself. Replays the last known value only if the
+     * session says something about it, so Swift keeps what it has until then.
+     */
+    fun observeWidgetServer(onChanged: (WidgetServerUpdate) -> Unit): Cancellable {
+        val job = mainScope.launch {
+            widgetServerFlow(serviceClient.sessionState).collect { onChanged(it) }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    /**
+     * The refresh button of the widget and of the Live Activity, from an intent that may run in a process
+     * that just started: wakes the session and fetches the players again. The content flows of both
+     * surfaces then send what changed. [completion] gets false after [WIDGET_REFRESH_TIMEOUT_MS].
+     */
+    fun refreshNowPlaying(completion: (Boolean) -> Unit) {
+        mainScope.launch {
+            val fresh = try {
+                withTimeoutOrNull(WIDGET_REFRESH_TIMEOUT_MS) {
+                    serviceClient.requestCommandRecovery()
+                    mainDataSource.refetchPlayers()
+                } != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.w(e) { "Now Playing refresh failed" }
+                false
+            }
+            completion(fresh)
+        }
     }
 
     /**

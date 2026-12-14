@@ -9,10 +9,24 @@ import Foundation
 enum WidgetCommandRouter {
     private static let lock = NSLock()
     private nonisolated(unsafe) static var storedHandler: (@Sendable (WidgetCommandKind, String) async -> Bool)?
+    private nonisolated(unsafe) static var storedRefreshHandler: (@Sendable () async -> Void)?
 
     static var handler: (@Sendable (WidgetCommandKind, String) async -> Bool)? {
         get { lock.lock(); defer { lock.unlock() }; return storedHandler }
         set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }
+    }
+
+    static var refreshHandler: (@Sendable () async -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return storedRefreshHandler }
+        set { lock.lock(); defer { lock.unlock() }; storedRefreshHandler = newValue }
+    }
+
+    /// Refreshes the app state, with the same wait for a freshly launched process as `run`.
+    static func refresh() async {
+        for _ in 0..<50 {
+            if let refreshHandler { return await refreshHandler() }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 
     /// Runs the command. A freshly launched app process can run an intent before the app has
@@ -23,6 +37,20 @@ enum WidgetCommandRouter {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return false
+    }
+}
+
+/// The refresh button of the Now Playing widget and of the Live Activity. A `LiveActivityIntent` runs in the
+/// app process, so the app wakes up and writes both. WidgetKit reloads the widget when the intent
+/// returns, and the widget then asks the server if the app wrote nothing new. A reload after a button
+/// costs no budget.
+struct RefreshNowPlayingIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Refresh"
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        await WidgetCommandRouter.refresh()
+        return .result()
     }
 }
 

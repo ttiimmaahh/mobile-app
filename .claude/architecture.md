@@ -419,7 +419,7 @@ actual class PlatformFeature {
   for a foreground active scene (`UIScene.didActivateNotification`), is checked again after the awaits, and
   retries once after a refusal. A stale date is set while the app is in the background and plays (30 s after the
   expected end of the track), and always while paused (the end of the 10 minute timeout, carried in
-  `LiveActivityContent.pauseRemainingMs`). A stale activity shows "Open to refresh" instead of the bar. Every
+  `LiveActivityContent.pauseRemainingMs`). A stale activity shows "May be out of date" instead of the bar. Every
   request and update sets the `relevanceScore` through `PlaybackActivityRelevance.score`: 100 while playing, 50
   while paused, 10 when stale. The score orders only the app's own activities (the app keeps one); the system
   alone decides between the activities of different apps, and on a device that shows two (iPhone 18 Pro, the
@@ -472,9 +472,33 @@ actual class PlatformFeature {
   The list ends at an item without a length, at a gap in the loaded pages and at the end of the queue. A radio
   stream and an external source have none. `NowPlayingSnapshot.resolved(at:)` steps through the items by their
   length and speed, and `states(from:limit:)` gives one timeline entry for each start (24 at most). A sleep timer
-  pauses the widget at its end (`stopsAtSec`), and a timer for the end of the item or the chapter gives no next items. Three things are not
-  known until the app runs again: a pause or a skip from another device, an item that another client added, and
-  the items that the server adds to a dynamic playlist. The server keeps only a few items ahead there.
+  pauses the widget at its end (`stopsAtSec`), and a timer for the end of the item or the chapter gives no next items. This list
+  does not know a pause or a skip from another device, an item that another client added, or the items that the
+  server adds to a dynamic playlist. The server keeps only a few items ahead there.
+
+  So the widget also asks the server by itself (`WidgetServerRefresh`, `WidgetServerClient.swift`), each time that
+  WidgetKit asks for a timeline. It uses the HTTP API (`POST /api`): `players/get`, `player_queues/get` for the
+  active source of the player, and `player_queues/items` for 24 items. `WidgetServerState` makes the snapshot
+  with the rules of `buildLiveActivityContent` and `upcomingTracks`, in Swift, because the extension has too little
+  memory for the Kotlin framework. Change both when a rule changes. The widget asks every 15 minutes while
+  something plays and every 30 minutes otherwise, but the budget of WidgetKit can make that longer. It does not
+  ask for the built-in player, or if the snapshot is younger than 20 s. If the request fails, the snapshot stays.
+  The player and the queue are two answers, so the media of the player counts only for the same
+  `queue_item_id`. The result goes into the same file, unless the app wrote there in the meantime. When the app goes to the
+  background and finds a file that the widget wrote, it reloads the widget.
+
+  `KmpHelper.observeWidgetServer` gives the address and the token of a direct session (`widgetServerFlow`, the
+  rules of the watch link). `WidgetServerStore` keeps them in the Keychain with the App Group as the access group.
+  A sign-out, a WebRTC session and a connection to another server delete them. Over plain HTTP, the widget gets
+  `/info` first and sends the token only to the server with the saved id, because the same local address can be
+  another device in another network. A widget has no WebRTC and no client certificate, so it
+  cannot ask the server there, and only the list of next items and the refresh button work.
+
+  The refresh button (`RefreshNowPlayingIntent`) is on the Home Screen widgets and on the Live Activity. It is a
+  `LiveActivityIntent`, so it wakes the app, which fetches the players again and writes both
+  (`KmpHelper.refreshNowPlaying`). If the app sees no change or gets no answer, the snapshot expires, and the widget
+  asks the server. A Live
+  Activity has no timeline and cannot ask the server. Only the app or a push can update it, and the app has no push.
 
   `WidgetSnapshotWriter` (Swift, `iosApp/Widgets/`) writes `now-playing.json` (`NowPlayingSnapshot`) and a 300 px
   cover JPEG into the group container. The covers come through `NativeArtworkLoader`, one at a time: the cover of the current
@@ -485,10 +509,11 @@ actual class PlatformFeature {
   The writer calls `reloadTimelines` at most once every 2 s, with a trailing call. A reload that waits for a new
   cover holds for 0.5 s at most, so the text and the cover go out in one reload. Two cases do not wait: the app
   enters the background with a reload pending (inside a background task), and the first write after a widget
-  button. The widget never loads anything else. It derives the position from the anchor of the snapshot
+  button. The widget derives the position from the anchor of the snapshot
   (`ProgressView(timerInterval:)`), so playback needs no reload. A snapshot that says "playing" is shown as
   paused 30 s after the expected end of the last known item. The timeline has an entry at that time. Its policy
-  is `.after(15 min)`, or halfway through its entries if that is later, so a missed reload is picked up.
+  without a server to ask is `.after(15 min)`, or halfway through its entries if that is later, so a missed
+  reload is picked up.
   A tap opens `musicassistant://app/players?player=<id>`. "No content" is "nothing playing" once the player
   list is ready, or when the user signed out (`Disconnected.ByUser`) or has no server (`NoServerData`), which
   empties the list for good. A background or error disconnect keeps the last snapshot.

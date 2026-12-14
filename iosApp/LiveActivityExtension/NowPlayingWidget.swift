@@ -37,6 +37,8 @@ struct NowPlayingEntry: TimelineEntry {
 
 struct NowPlayingProvider: TimelineProvider {
     static let refreshInterval: TimeInterval = 15 * 60
+    /// The interval while nothing plays. Playback can still start on another device.
+    static let idleRefreshInterval: TimeInterval = 30 * 60
     /// The entries of one timeline. Each holds a cover, and an extension has little memory.
     static let maxEntries = 24
 
@@ -50,16 +52,31 @@ struct NowPlayingProvider: TimelineProvider {
 
     /// One entry for now, one for the start of each next item of the queue, and one for the date that
     /// a "playing" snapshot stops being believable, so all of that shows without the app. The app
-    /// reloads for everything else. WidgetKit asks again after 15 minutes in case a reload was missed,
-    /// or later, halfway through the items that are already there: a reload costs budget, and the
+    /// reloads for everything else. With a server to ask, the widget checks these items against it
+    /// every 15 minutes while something plays, as far as the budget of WidgetKit allows. Without one,
+    /// WidgetKit asks again after 15 minutes in case a reload was missed, or later, halfway through the items that are already there: a reload costs budget, and the
     /// second half covers a late one. A list that was cut at `maxEntries` asks before its last entry,
     /// because more items follow it.
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
+        Task {
+            let server = WidgetServerStore.forBundle()?.read()
+            if let server, let store = NowPlayingSnapshotStore.forBundle() {
+                await WidgetServerRefresh.shared.run(store: store, server: server)
+            }
+            completion(timeline(asksServer: server != nil))
+        }
+    }
+
+    private func timeline(asksServer: Bool) -> Timeline<NowPlayingEntry> {
         let now = Date()
         let entries = load(at: now, limit: Self.maxEntries)
+        if asksServer, let snapshot = entries[0].snapshot, !snapshot.isLocal {
+            let interval = snapshot.effectiveIsPlaying(at: now) ? Self.refreshInterval : Self.idleRefreshInterval
+            return Timeline(entries: entries, policy: .after(now.addingTimeInterval(interval)))
+        }
         let halfway = max(now.addingTimeInterval(Self.refreshInterval), entries[(entries.count - 1) / 2].date)
         let refresh = entries.count < Self.maxEntries ? halfway : min(halfway, entries[entries.count - 1].date)
-        completion(Timeline(entries: entries, policy: .after(refresh)))
+        return Timeline(entries: entries, policy: .after(refresh))
     }
 
     /// The entries from `date` on. Never empty.
@@ -170,8 +187,12 @@ private struct SmallView: View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 6) {
                 // The cover fills the top, like the small widget of Apple Music.
-                Artwork(image: artwork)
-                    .frame(width: proxy.size.height * 0.6, height: proxy.size.height * 0.6)
+                HStack(alignment: .top, spacing: 0) {
+                    Artwork(image: artwork)
+                        .frame(width: proxy.size.height * 0.6, height: proxy.size.height * 0.6)
+                    Spacer(minLength: 0)
+                    RefreshButton()
+                }
                 HStack(alignment: .bottom, spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(snapshot.title)
@@ -202,23 +223,27 @@ private struct MediumView: View {
             Artwork(image: artwork)
                 .aspectRatio(1, contentMode: .fit)
             VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(snapshot.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .widgetAccentable()
-                    if let subtitle = snapshot.subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.subheadline)
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(snapshot.title)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .widgetAccentable()
+                        if let subtitle = snapshot.subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Label(snapshot.playerName, systemImage: "hifispeaker.fill")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    Label(snapshot.playerName, systemImage: "hifispeaker.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    RefreshButton()
                 }
-                .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 PlaybackProgress(snapshot: snapshot, date: date)
                 HStack {
@@ -323,6 +348,21 @@ private struct PlayPauseButton: View {
         case (_, true): "Pause"
         default: "Play"
         }
+    }
+}
+
+/// Asks the app and the server what plays now. For a change on another device, which the widget
+/// otherwise sees only at its next refresh.
+private struct RefreshButton: View {
+    var body: some View {
+        Button(intent: RefreshNowPlayingIntent()) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(.fill.tertiary, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Refresh")
     }
 }
 
@@ -464,6 +504,7 @@ private struct NothingPlayingView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) { RefreshButton() }
         }
     }
 }

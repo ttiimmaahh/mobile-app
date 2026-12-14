@@ -9,7 +9,9 @@ enum WidgetCommandHandler {
     /// widget when the intent returns, and the reload must find the new state.
     private static let publishWait: TimeInterval = 2
 
-    /// Installs the handler. Runs from `iOSApp.init`, after `bootstrapKmp()`.
+    private static let refreshWait: TimeInterval = 1
+
+    /// Installs the handlers. Runs from `iOSApp.init`, after `bootstrapKmp()`.
     static func install() {
         WidgetCommandRouter.handler = { kind, playerId in
             guard KmpState.isReady else { return false }
@@ -26,6 +28,20 @@ enum WidgetCommandHandler {
             }
             await WidgetSnapshotWriter.shared.waitForSnapshot(after: started, timeout: publishWait)
             return taken
+        }
+        WidgetCommandRouter.refreshHandler = {
+            guard KmpState.isReady else { return }
+            let started = Date()
+            await MainActor.run { WidgetSnapshotWriter.shared.commandStarted() }
+            let fresh: Bool = await withCheckedContinuation { continuation in
+                KmpHelper.shared.refreshNowPlaying { continuation.resume(returning: $0.boolValue) }
+            }
+            if fresh {
+                await LiveActivityCoordinator.shared.refresh()
+                await WidgetSnapshotWriter.shared.waitForSnapshot(after: started, timeout: refreshWait)
+            }
+            // Nothing is written if the app saw no change, or got no answer. The widget then asks the server.
+            await WidgetSnapshotWriter.shared.expireSnapshot(writtenBefore: started)
         }
     }
 }

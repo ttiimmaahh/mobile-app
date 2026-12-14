@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		978E1DA485893F3FF10A780E /* WidgetServerClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4B661053EBD642FD0BB868 /* WidgetServerClientTests.swift */; };
+		3DD27DEFF12135022AFA4A4C /* WidgetServerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0C45567F78FE8F0ECFE1873 /* WidgetServerClient.swift */; };
+		8188F9AF4AE4BD65057B1880 /* WidgetServerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0C45567F78FE8F0ECFE1873 /* WidgetServerClient.swift */; };
+		EB0ECB0236C36B9B08FDDB29 /* WidgetServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BECE0534B766A52AF0C6C880 /* WidgetServer.swift */; };
+		F2F6FF65130E0843D3417FA6 /* WidgetServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BECE0534B766A52AF0C6C880 /* WidgetServer.swift */; };
+		B224FDCBBC6DEAC6D1C09CCE /* WidgetServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BECE0534B766A52AF0C6C880 /* WidgetServer.swift */; };
 		02BDCD2718C35BB9DA74E78E /* PlaybackActivityEncoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F29B056B256116012555F6C /* PlaybackActivityEncoding.swift */; };
 		058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557BA273AAA24004C7B11 /* Assets.xcassets */; };
 		058557D9273AAEEB004C7B11 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557D8273AAEEB004C7B11 /* Preview Assets.xcassets */; };
@@ -167,6 +173,9 @@
 		E9ART002000000000000001 /* NativeArtworkPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeArtworkPresentation.swift; sourceTree = "<group>"; };
 		E9ART003000000000000001 /* NativeArtworkPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeArtworkPresentationTests.swift; sourceTree = "<group>"; };
 		EC0A7A1B7EA481CC84487C25 /* PlaybackLiveActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaybackLiveActivity.swift; sourceTree = "<group>"; };
+		BECE0534B766A52AF0C6C880 /* WidgetServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetServer.swift; sourceTree = "<group>"; };
+		E0C45567F78FE8F0ECFE1873 /* WidgetServerClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetServerClient.swift; sourceTree = "<group>"; };
+		1A4B661053EBD642FD0BB868 /* WidgetServerClientTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetServerClientTests.swift; sourceTree = "<group>"; };
 		189459C7825E1561F401E8F1 /* NowPlayingSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowPlayingSnapshot.swift; sourceTree = "<group>"; };
 		1F75C848D4E793834A2F5220 /* WidgetPlaybackIntents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetPlaybackIntents.swift; sourceTree = "<group>"; };
 		1978AE8702A3FF95D7833A19 /* WidgetCommandHandler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetCommandHandler.swift; sourceTree = "<group>"; };
@@ -256,6 +265,7 @@
 				C8CP00072F1A000000000005 /* CarPlayNavigationCoordinatorTests.swift */,
 				E8RCH0002F1A000000000005 /* RemoteCommandHandlerStoreTests.swift */,
 				F48837BE9AD053674144422E /* NowPlayingSnapshotTests.swift */,
+				1A4B661053EBD642FD0BB868 /* WidgetServerClientTests.swift */,
 				174CBFA06C37130ADAB23A68 /* AppIntentsTests.swift */,
 			);
 			path = iosAppTests;
@@ -360,6 +370,8 @@
 			isa = PBXGroup;
 			children = (
 				189459C7825E1561F401E8F1 /* NowPlayingSnapshot.swift */,
+				E0C45567F78FE8F0ECFE1873 /* WidgetServerClient.swift */,
+				BECE0534B766A52AF0C6C880 /* WidgetServer.swift */,
 				1F75C848D4E793834A2F5220 /* WidgetPlaybackIntents.swift */,
 				1978AE8702A3FF95D7833A19 /* WidgetCommandHandler.swift */,
 				1251728C91F1884CC929E1D3 /* WidgetSnapshotWriter.swift */,
@@ -586,6 +598,9 @@
 				7BE5D1D895DD41B01FBAAD40 /* PlaybackActivityEncoding.swift in Sources */,
 				80AEA3F86B35CAA46A7C843E /* PlaybackActivityEncodingTests.swift in Sources */,
 				278BD0BFA3C5670424A222E4 /* NowPlayingSnapshot.swift in Sources */,
+				978E1DA485893F3FF10A780E /* WidgetServerClientTests.swift in Sources */,
+				8188F9AF4AE4BD65057B1880 /* WidgetServerClient.swift in Sources */,
+				B224FDCBBC6DEAC6D1C09CCE /* WidgetServer.swift in Sources */,
 				D40785433BC1CB74C5EDEF93 /* NowPlayingSnapshotTests.swift in Sources */,
 				A3364658B105A9EACDA380F4 /* AppIntentBackend.swift in Sources */,
 				E157603288E7E7572C9EF7EB /* SpeakerEntity.swift in Sources */,
@@ -626,6 +641,7 @@
 				8DBE6D6D4FDE0A2013CE7D01 /* LiveActivityCommandHandler.swift in Sources */,
 				C1031E15B4195B72E7FA56A1 /* PlaybackActivityEncoding.swift in Sources */,
 				E5A9B50411E0D8DDF782CF1E /* NowPlayingSnapshot.swift in Sources */,
+				F2F6FF65130E0843D3417FA6 /* WidgetServer.swift in Sources */,
 				067CB90312FEC64233035C1F /* WidgetPlaybackIntents.swift in Sources */,
 				DF47C8F026782561587C6F37 /* WidgetCommandHandler.swift in Sources */,
 				C6CC4B832F7DEFF5083C027C /* WidgetSnapshotWriter.swift in Sources */,
@@ -652,6 +668,8 @@
 				02BDCD2718C35BB9DA74E78E /* PlaybackActivityEncoding.swift in Sources */,
 				22E1D196A138ED74D53A7A95 /* NowPlayingWidget.swift in Sources */,
 				51FD97593A3692B1544539A2 /* NowPlayingSnapshot.swift in Sources */,
+				3DD27DEFF12135022AFA4A4C /* WidgetServerClient.swift in Sources */,
+				EB0ECB0236C36B9B08FDDB29 /* WidgetServer.swift in Sources */,
 				E43326A96FAD48DF790A5627 /* WidgetPlaybackIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -73,9 +73,10 @@ struct NowPlayingSnapshot: Codable, Equatable {
     /// When a sleep timer stops the playback, or nil without one.
     var stopsAt: Date?
 
-    static func nothingPlaying(writtenAt: Date = Date()) -> NowPlayingSnapshot {
+    /// `playerId` is the selected player, so the widget can ask the server later whether it plays.
+    static func nothingPlaying(playerId: String = "", writtenAt: Date = Date()) -> NowPlayingSnapshot {
         NowPlayingSnapshot(
-            nothing: true, playerId: "", playerName: "", title: "", subtitle: nil,
+            nothing: true, playerId: playerId, playerName: "", title: "", subtitle: nil,
             isPlaying: false, isLocal: false, durationSec: nil, elapsedSec: nil, rate: 1, anchor: writtenAt,
             showsStop: false, canTogglePlayback: false, canSkipNext: false, canSkipPrevious: false,
             artworkFileName: nil, writtenAt: writtenAt

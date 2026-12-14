@@ -39,6 +39,7 @@ final class WidgetSnapshotWriter {
 
     private var publisher: NowPlayingPublisher?
     private var subscription: ComposeApp.Cancellable?
+    private var serverSubscription: ComposeApp.Cancellable?
     private var observers: [NSObjectProtocol] = []
 
     /// The latest content from Kotlin and when it arrived. The position inside it is as of the
@@ -68,6 +69,8 @@ final class WidgetSnapshotWriter {
     private var reloadTask: Task<Void, Never>?
     private var lastReload = Date.distantPast
     private var lastWrite = Date.distantPast
+    /// The `writtenAt` of the last snapshot of the app, to see that the widget has written another one.
+    private var lastWrittenAt: Date?
     private var urgentUntil = Date.distantPast
 
     private func logInfo(_ message: String) { NativeLog.shared.info(tag: Self.logTag, message: message) }
@@ -86,6 +89,19 @@ final class WidgetSnapshotWriter {
                 Task { @MainActor in self?.enteredBackground() }
             },
         ]
+        // The widget asks the server by itself while the app is suspended (`WidgetServerRefresh`).
+        if let serverStore = WidgetServerStore.forBundle() {
+            serverSubscription = KmpHelper.shared.observeWidgetServer { [weak self] update in
+                let server = update.server.map {
+                    WidgetServer(webUrl: $0.webUrl, token: $0.token, serverId: $0.serverId)
+                }
+                if let kept = update.unlessServerId, serverStore.read()?.serverId == kept { return }
+                let stored = serverStore.write(server)
+                Task { @MainActor in
+                    self?.logInfo("Widget server \(server == nil ? "removed" : "set") (stored: \(stored))")
+                }
+            }
+        }
         subscription = KmpHelper.shared.observeNowPlayingWidget { [weak self] update in
             Task { @MainActor in self?.handle(update) }
         }
@@ -97,7 +113,7 @@ final class WidgetSnapshotWriter {
         guard let widget = update.content else {
             // Unknown, not absent: the session or the player list is not ready yet.
             guard update.isConfirmed else { return }
-            clear()
+            clear(playerId: update.playerId)
             return
         }
         let content = widget.content
@@ -114,7 +130,7 @@ final class WidgetSnapshotWriter {
     }
 
     /// Nothing plays: the widget shows its quiet state. The JSON goes first, then the covers.
-    private func clear() {
+    private func clear(playerId: String?) {
         latest = nil
         latestUpNext = []
         latestStopsAt = nil
@@ -123,7 +139,7 @@ final class WidgetSnapshotWriter {
         artworkKey = nil
         artworkPending = false
         upcomingCoversWritten = false
-        publish(NowPlayingSnapshot.nothingPlaying())
+        publish(NowPlayingSnapshot.nothingPlaying(playerId: playerId ?? ""))
         finishBackgroundWork()
     }
 
@@ -137,10 +153,20 @@ final class WidgetSnapshotWriter {
     /// Waits until a snapshot that was written after `date` is on disk, or `timeout` ends. The
     /// intent returns after this, and WidgetKit reloads the widget when it returns.
     func waitForSnapshot(after date: Date, timeout: TimeInterval) async {
+        guard publisher != nil else { return }
         let deadline = Date().addingTimeInterval(timeout)
         while lastWrite <= date, Date() < deadline {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
+    }
+
+    /// The refresh button found nothing new in the app. The age of the snapshot must not keep the widget
+    /// from asking the server then.
+    func expireSnapshot(writtenBefore date: Date) {
+        guard lastWrite <= date, let store = publisher?.store, var snapshot = store.read() else { return }
+        snapshot.writtenAt = .distantPast
+        guard (try? store.write(snapshot)) != nil else { return }
+        lastWrittenAt = snapshot.writtenAt
     }
 
     // MARK: - Snapshot
@@ -188,6 +214,7 @@ final class WidgetSnapshotWriter {
             return
         }
         lastWrite = Date()
+        lastWrittenAt = snapshot.writtenAt
         if Date() < urgentUntil {
             urgentUntil = .distantPast
             reloadNow()
@@ -301,6 +328,13 @@ final class WidgetSnapshotWriter {
     /// because a suspended app cannot do it later. The background task keeps the process alive
     /// for the call, and for the covers of the next items that are not there yet.
     private func enteredBackground() {
+        // While the app was suspended, the widget wrote what the server said. The content of the app can
+        // be the same as before that, so nothing was written since. Let the widget ask again.
+        if let onDisk = publisher?.store.read()?.writtenAt, let lastWrittenAt,
+           abs(onDisk.timeIntervalSince(lastWrittenAt)) > 1 {
+            self.lastWrittenAt = onDisk
+            scheduleReload()
+        }
         guard reloadTask != nil || loadingCover != nil, backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "widget-snapshot") { [weak self] in
             // Called on the main thread, shortly before iOS suspends the app.

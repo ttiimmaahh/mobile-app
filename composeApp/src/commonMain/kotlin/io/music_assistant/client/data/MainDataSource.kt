@@ -10,10 +10,10 @@ import io.music_assistant.client.api.Request
 import io.music_assistant.client.api.ServiceClient
 import io.music_assistant.client.data.factory.PlayerFactory
 import io.music_assistant.client.data.factory.QueueFactory
+import io.music_assistant.client.data.intents.needsSignIn
 import io.music_assistant.client.data.liveactivity.LiveActivityInput
 import io.music_assistant.client.data.liveactivity.LiveActivityUpdate
 import io.music_assistant.client.data.liveactivity.NowPlayingWidgetUpdate
-import io.music_assistant.client.data.liveactivity.isSignedOut
 import io.music_assistant.client.data.liveactivity.liveActivityFlow
 import io.music_assistant.client.data.liveactivity.nowPlayingWidgetFlow
 import io.music_assistant.client.data.liveactivity.widgetAbsenceConfirmed
@@ -358,6 +358,19 @@ class MainDataSource(
         awaitFreshPlayerList(apiClient.isReadyForCommands, playersFreshness.fresh, _playersData)
 
     /**
+     * Like [awaitFreshPlayers], but a list that was already fresh is fetched again: after a
+     * suspension the session can look alive and still have missed events.
+     */
+    suspend fun refetchPlayers(): List<PlayerData> {
+        val wasFresh = playersFreshness.fresh.value
+        val players = awaitFreshPlayers()
+        if (!wasFresh) return players
+        playersFreshness.invalidate()
+        refreshPlayersAndQueues()
+        return awaitFreshPlayers()
+    }
+
+    /**
      * The player that is selected now: the user's choice if that player is listed, else the first
      * listed one. Unlike [selectedPlayerId] this reads the source of truth, so it is right after
      * [selectPlayer] and on a cold start, before the derived flow has caught up.
@@ -588,9 +601,13 @@ class MainDataSource(
         val ready = combine(apiClient.isReadyForCommands, _playersData) { connected, players ->
             connected && players is DataState.Data
         }
-        val signedOut = apiClient.sessionState.map { it.isSignedOut() }
-        combine(content, ready, signedOut) { value, isReady, isSignedOut ->
-            NowPlayingWidgetUpdate(value, isConfirmed = widgetAbsenceConfirmed(value != null, isReady, isSignedOut))
+        val signedOut = apiClient.sessionState.map { it.needsSignIn() }
+        combine(content, ready, signedOut, _selectedPlayerId) { value, isReady, isSignedOut, selectedId ->
+            NowPlayingWidgetUpdate(
+                content = value,
+                isConfirmed = widgetAbsenceConfirmed(value != null, isReady, isSignedOut),
+                playerId = (value?.content?.playerId ?: selectedId).takeUnless { isSignedOut },
+            )
         }.distinctUntilChanged()
     }
 
