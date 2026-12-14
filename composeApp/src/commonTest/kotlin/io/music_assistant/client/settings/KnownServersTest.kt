@@ -3,6 +3,7 @@ package io.music_assistant.client.settings
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -79,6 +80,24 @@ class KnownServersTest {
         assertEquals(listOf("other"), repo.connectionHistory.value.map { it.serverId })
         assertTrue("srv" !in repo.knownUsers.value)
         assertNull(repo.savedLogin("srv"))
+    }
+
+    @Test
+    fun aCopyOfATokenIsNotSavedAnymoreAfterTheUserOrTheServerIsForgotten() {
+        val repo = repo()
+        repo.rememberUser("srv", user("a", 1))
+        repo.rememberUser("srv", user("b", 2))
+        repo.setToken("srv", "a", "token-a")
+        repo.setToken("srv", "b", "token-b")
+        assertTrue(repo.isTokenSaved("srv", "token-a"))
+        assertFalse(repo.isTokenSaved("other", "token-a"))
+
+        repo.forgetUser("srv", "a")
+        assertFalse(repo.isTokenSaved("srv", "token-a"))
+        assertTrue(repo.isTokenSaved("srv", "token-b"))
+
+        repo.forgetServer("srv")
+        assertFalse(repo.isTokenSaved("srv", "token-b"))
     }
 
     @Test

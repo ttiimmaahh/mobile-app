@@ -40,6 +40,7 @@ final class WidgetSnapshotWriter {
     private var publisher: NowPlayingPublisher?
     private var subscription: ComposeApp.Cancellable?
     private var serverSubscription: ComposeApp.Cancellable?
+    private var savedTokensSubscription: ComposeApp.Cancellable?
     private var observers: [NSObjectProtocol] = []
 
     /// The latest content from Kotlin and when it arrived. The position inside it is as of the
@@ -100,6 +101,15 @@ final class WidgetSnapshotWriter {
                 Task { @MainActor in
                     self?.logInfo("Widget server \(server == nil ? "removed" : "set") (stored: \(stored))")
                 }
+            }
+        }
+        if let serverStore = WidgetServerStore.forBundle() {
+            // "Forget server" and "forget user" work without a session, so the session says nothing then.
+            savedTokensSubscription = KmpHelper.shared.observeSavedTokens {
+                guard let server = serverStore.read(),
+                      !KmpHelper.shared.isTokenSaved(serverId: server.serverId, token: server.token)
+                else { return }
+                serverStore.write(nil)
             }
         }
         subscription = KmpHelper.shared.observeNowPlayingWidget { [weak self] update in

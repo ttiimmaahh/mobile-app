@@ -491,7 +491,9 @@ actual class PlatformFeature {
   rules of the watch link). `WidgetServerStore` keeps them in the Keychain with the App Group as the access group.
   A sign-out, a WebRTC session and a connection to another server delete them. Over plain HTTP, the widget gets
   `/info` first and sends the token only to the server with the saved id, because the same local address can be
-  another device in another network. A widget has no WebRTC and no client certificate, so it
+  another device in another network. This does not stop an attacker who copies the id: like the app itself, the
+  widget sends the token without encryption when the server has no TLS. "Forget server" and "forget user" delete
+  the copy too (`observeSavedTokens`). A widget has no WebRTC and no client certificate, so it
   cannot ask the server there, and only the list of next items and the refresh button work.
 
   The refresh button (`RefreshNowPlayingIntent`) is on the Home Screen widgets and on the Live Activity. It is a

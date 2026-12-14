@@ -102,6 +102,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -148,6 +150,8 @@ private const val LIVE_ACTIVITY_COMMAND_TIMEOUT_MS = 15_000L
 
 /** Short, because the widget asks the server by itself if the app cannot reach it. */
 private const val WIDGET_REFRESH_TIMEOUT_MS = 6_000L
+
+private const val SAVED_TOKENS_SETTLE_MS = 1_000L
 
 /**
  * KmpHelper - Bridge for accessing Koin dependencies from Swift
@@ -423,6 +427,24 @@ object KmpHelper : KoinComponent {
         }
         return Cancellable { job.cancel() }
     }
+
+    /**
+     * Fires at the start and after each change of the saved sign-ins. The widget holds a copy of one token,
+     * and "forget server" needs no session, so Swift checks the copy with [isTokenSaved] then. The wait
+     * lets a sign-in that rewrites its token finish.
+     */
+    fun observeSavedTokens(onChanged: () -> Unit): Cancellable {
+        val job = mainScope.launch {
+            settingsRepository.tokenRevision.collectLatest {
+                delay(SAVED_TOKENS_SETTLE_MS)
+                onChanged()
+            }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    fun isTokenSaved(serverId: String, token: String): Boolean =
+        settingsRepository.isTokenSaved(serverId, token)
 
     /**
      * The refresh button of the widget and of the Live Activity, from an intent that may run in a process

@@ -156,6 +156,11 @@ class SettingsRepository(
             .firstNotNullOfOrNull { user -> getToken(serverId, user.userId)?.let { SavedLogin(user.userId, it) } }
             ?: getTokenForServer(serverId)?.let { SavedLogin(null, it) }
 
+    /** Whether [token] is still a saved sign-in of the server. False after the user or the server was forgotten. */
+    fun isTokenSaved(serverId: String, token: String): Boolean =
+        getTokenForServer(serverId) == token ||
+            _knownUsers.value[serverId].orEmpty().any { getToken(serverId, it.userId) == token }
+
     private fun writeSecret(key: String, value: String?) {
         if (value.isNullOrBlank()) secrets.remove(key) else secrets.putString(key, value)
         _tokenRevision.update { it + 1 }
