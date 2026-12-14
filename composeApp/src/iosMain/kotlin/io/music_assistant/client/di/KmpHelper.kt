@@ -80,7 +80,7 @@ import io.music_assistant.client.settings.carTapAction
 import io.music_assistant.client.settings.planCarItemDispatch
 import io.music_assistant.client.settings.toCarDispatch
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
-import io.music_assistant.client.ui.compose.home.buildDisplayRows
+import io.music_assistant.client.ui.compose.home.systemQueueRows
 import io.music_assistant.client.ui.compose.home.upNext
 import io.music_assistant.client.ui.compose.home.visibleHomeFolders
 import io.music_assistant.client.ui.compose.library.reconcileCarTabs
@@ -712,8 +712,8 @@ object KmpHelper : KoinComponent {
             mainDataSource.localPlayer
                 .map { data ->
                     val currentId = data?.queueInfo?.currentItem?.id
-                    data?.queueItems.orEmpty()
-                        .buildDisplayRows(currentId)
+                    // Only the window around the current item is loaded (`QueueWindow.system`).
+                    data?.systemQueueRows().orEmpty()
                         .upNext(currentId, limit)
                         .mapNotNull { it.toCarPlayQueueRow(currentId) }
                 }
@@ -730,10 +730,7 @@ object KmpHelper : KoinComponent {
      */
     fun playCarPlayQueueRow(key: String): Boolean {
         val data = mainDataSource.localPlayer.value ?: return false
-        val row = data.queueItems.orEmpty()
-            .buildDisplayRows(data.queueInfo?.currentItem?.id)
-            .find { it.key == key }
-            ?: return false
+        val row = data.systemQueueRows().find { it.key == key } ?: return false
         mainDataSource.selectQueueRow(data, row)
         return true
     }
@@ -800,7 +797,7 @@ object KmpHelper : KoinComponent {
     ) {
         launchFetch("recommendationFolders", completion) {
             mediaItemRepository.fetchRecommendationFolders().getOrNull()
-                ?.let { visibleHomeFolders(it, settingsRepository.homeRowsConfig.value) }
+                ?.let { visibleHomeFolders(it, mainDataSource.userPreferences.discoverRows.value) }
                 ?: emptyList()
         }
     }

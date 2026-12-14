@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import io.music_assistant.client.data.model.client.NewPlaylist
+import io.music_assistant.client.data.model.client.PlaylistTarget
 import io.music_assistant.client.data.model.client.items.Album
 import io.music_assistant.client.data.model.client.items.AppMediaItem
 import io.music_assistant.client.data.model.client.items.Artist
@@ -63,12 +66,13 @@ import io.music_assistant.client.data.model.client.items.RadioStation
 import io.music_assistant.client.data.model.client.items.Track
 import io.music_assistant.client.settings.ViewMode
 import io.music_assistant.client.ui.compose.common.DataState
-import io.music_assistant.client.ui.compose.common.DisplayString
 import io.music_assistant.client.ui.compose.common.providers.ProviderIconFetcher
-import io.music_assistant.client.ui.compose.common.toDisplayString
 import io.music_assistant.client.ui.compose.grid.GridItem
 import io.music_assistant.client.ui.compose.grid.gridItemMinSize
 import io.music_assistant.client.ui.compose.item.ItemList
+import io.music_assistant.client.ui.utils.DisplayString
+import io.music_assistant.client.ui.utils.menuHeightBound
+import io.music_assistant.client.ui.utils.toDisplayString
 import io.music_assistant.client.ui.utils.verticalBarTrailingInset
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_view_all
@@ -152,6 +156,7 @@ fun <T> CategoryRow(
     val title = itemCategory.title.string()
     CategoryRow(
         title = title,
+        subtitle = itemCategory.subtitle?.string(),
         actions = {
             if (itemCategory.filter != null) {
                 FilterSelector(
@@ -188,6 +193,7 @@ fun <T> CategoryRow(
 @Composable
 fun CategoryRow(
     title: String,
+    subtitle: String? = null,
     actions: @Composable () -> Unit = {},
     onNavigateClick: (AppMediaItem) -> Unit,
     containerItem: AppMediaItem? = null,
@@ -257,7 +263,6 @@ fun CategoryRow(
             is Track -> TrackWithMenu(
                 item = item,
                 viewMode = viewMode,
-                titleMaxLines = 1,
                 navigateToItem = onNavigateClick,
                 containerItem = containerItem,
                 onPlayOption = onPlayClick,
@@ -269,7 +274,6 @@ fun CategoryRow(
             is PodcastEpisode -> PodcastEpisodeWithMenu(
                 item = item,
                 viewMode = viewMode,
-                titleMaxLines = 1,
                 navigateToItem = onNavigateClick,
                 containerItem = containerItem,
                 onPlayOption = onPlayClick,
@@ -300,7 +304,7 @@ fun CategoryRow(
             is RadioStation -> RadioWithMenu(
                 item = item,
                 viewMode = viewMode,
-                titleMaxLines = 1,
+                navigateToItem = onNavigateClick,
                 onPlayOption = onPlayClick,
                 playlistActions = playlistActions,
                 libraryActions = libraryActions,
@@ -329,7 +333,23 @@ fun CategoryRow(
         RowWithTitle(
             modifier = modifier,
             title = {
-                Text(title)
+                Column {
+                    // A title above a subtitle keeps one line, so the subtitled rows keep one header height.
+                    Text(
+                        text = title,
+                        maxLines = if (subtitle == null) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    subtitle?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             },
             actions = actions,
         ) {
@@ -388,16 +408,20 @@ private fun RowWithTitle(
         val stripInset = verticalBarTrailingInset()
         Row(
             modifier = Modifier
-                .height(56.dp)
+                // The header grows past 56 dp for a subtitle at a large font scale, instead of a clip.
+                .heightIn(min = 56.dp)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = stripInset),
+                .padding(start = 16.dp, top = 4.dp, end = stripInset, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ProvideTextStyle(
-                value = MaterialTheme.typography.titleMedium,
-            ) {
-                title()
+            // The title yields to the actions, so a long title or subtitle ends in an ellipsis.
+            Box(Modifier.weight(1f, fill = false)) {
+                ProvideTextStyle(
+                    value = MaterialTheme.typography.titleMedium,
+                ) {
+                    title()
+                }
             }
 
             Row {
@@ -420,6 +444,8 @@ data class ItemCategory<T>(
     val id: String,
     val title: DisplayString,
     val items: List<AppMediaItem>,
+    // An optional line under the title, from the server (recommendation rows).
+    val subtitle: DisplayString? = null,
     val list: ItemList? = null,
     val filter: Filter<T>? = null,
     val lazyListKey: String = id,
@@ -498,6 +524,7 @@ private fun <T> FilterSelector(
         )
 
         DropdownMenu(
+            modifier = Modifier.menuHeightBound(),
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
@@ -536,7 +563,9 @@ fun PreviewCategoryRowEmpty() {
                 TODO("Not yet implemented")
             }
 
-            override suspend fun createPlaylist(name: String): Playlist? {
+            override fun getPlaylistTargets(): List<PlaylistTarget> = emptyList()
+
+            override suspend fun createPlaylist(playlist: NewPlaylist): Playlist? {
                 TODO("Not yet implemented")
             }
         },
@@ -576,7 +605,9 @@ fun PreviewCategoryLoading() {
                 TODO("Not yet implemented")
             }
 
-            override suspend fun createPlaylist(name: String): Playlist? {
+            override fun getPlaylistTargets(): List<PlaylistTarget> = emptyList()
+
+            override suspend fun createPlaylist(playlist: NewPlaylist): Playlist? {
                 TODO("Not yet implemented")
             }
         },
@@ -616,7 +647,9 @@ fun PreviewCategoryNoData() {
                 TODO("Not yet implemented")
             }
 
-            override suspend fun createPlaylist(name: String): Playlist? {
+            override fun getPlaylistTargets(): List<PlaylistTarget> = emptyList()
+
+            override suspend fun createPlaylist(playlist: NewPlaylist): Playlist? {
                 TODO("Not yet implemented")
             }
         },

@@ -26,17 +26,21 @@ import io.music_assistant.client.data.model.client.Lyrics
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.items.Album
 import io.music_assistant.client.data.model.client.items.AppMediaItem
+import io.music_assistant.client.data.model.client.items.MediaCollection
 import io.music_assistant.client.data.model.client.items.PlaylistAccessPart
 import io.music_assistant.client.data.model.client.items.PlaylistOwnerLine
 import io.music_assistant.client.data.model.client.items.PodcastEpisode
 import io.music_assistant.client.data.model.client.items.RefreshItemAction
 import io.music_assistant.client.data.model.client.items.Track
+import io.music_assistant.client.data.model.server.ServerCollectionMembership
+import io.music_assistant.client.data.model.server.ServerMetadata
 import io.music_assistant.client.support.get
 import io.music_assistant.client.support.isTab
 import io.music_assistant.client.ui.compose.common.DataState
 import io.music_assistant.client.ui.compose.common.ExtractedColors
 import io.music_assistant.client.ui.compose.common.ExtractedColorsSource
 import io.music_assistant.client.ui.compose.support.inScrollable
+import kotlinx.serialization.json.JsonPrimitive
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_choose_artist
 import musicassistantclient.composeapp.generated.resources.action_find_on_music_services
@@ -53,14 +57,19 @@ import musicassistantclient.composeapp.generated.resources.cd_more
 import musicassistantclient.composeapp.generated.resources.cd_refreshing_item
 import musicassistantclient.composeapp.generated.resources.episode_number_season
 import musicassistantclient.composeapp.generated.resources.item_description_more
+import musicassistantclient.composeapp.generated.resources.item_duration_hours
+import musicassistantclient.composeapp.generated.resources.item_duration_hours_minutes
 import musicassistantclient.composeapp.generated.resources.item_duration_minutes
+import musicassistantclient.composeapp.generated.resources.item_finished
 import musicassistantclient.composeapp.generated.resources.item_narrated_by
 import musicassistantclient.composeapp.generated.resources.item_publisher
 import musicassistantclient.composeapp.generated.resources.item_section_review
 import musicassistantclient.composeapp.generated.resources.item_tab_other_episodes
 import musicassistantclient.composeapp.generated.resources.item_tab_similar_tracks
 import musicassistantclient.composeapp.generated.resources.item_tab_versions
+import musicassistantclient.composeapp.generated.resources.item_time_left
 import musicassistantclient.composeapp.generated.resources.item_track_count
+import musicassistantclient.composeapp.generated.resources.item_volume
 import musicassistantclient.composeapp.generated.resources.media_type_albums
 import musicassistantclient.composeapp.generated.resources.playlist_access_collaborative
 import musicassistantclient.composeapp.generated.resources.playlist_access_personal
@@ -466,6 +475,34 @@ class ItemDetailsTest {
     }
 
     @Test
+    fun `audiobook series links omit the current book and use matching volume numbers`() {
+        val original = AppMediaItemFixtures.audiobook()
+        fun volume(id: String, number: Int) = original.copy(
+            itemId = id,
+            provider = "library",
+            name = id,
+            source = original.source.copy(
+                metadata = ServerMetadata(
+                    collections = listOf(
+                        ServerCollectionMembership("Other", JsonPrimitive(9)),
+                        ServerCollectionMembership("Saga", JsonPrimitive(number)),
+                    ),
+                ),
+            ),
+        )
+        val current = volume("Current", 2)
+        val books = listOf(volume("First", 1), current)
+        val series = MediaCollection("collection-42", "library", "Saga", null, emptyMap(), books)
+        composeTestRule.setInspectableContent { ItemHeader(item = current, series = listOf(series)) }
+
+        composeTestRule.onNodeWithText("Saga · " + Res.string.item_volume.get("2")).assertExists()
+        composeTestRule.onNodeWithText("First").assertExists()
+        composeTestRule.onNodeWithText("1", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("2", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("9", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `audiobook header shows the narrators and the publisher`() {
         val book = AppMediaItemFixtures.audiobook()
             .copy(narrators = listOf("Ann", "Bob"), publisher = "Pub House")
@@ -476,6 +513,24 @@ class ItemDetailsTest {
             .assertIsDisplayed()
         composeTestRule.onNodeWithText(Res.string.item_publisher.get("Pub House"))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `audiobook header shows the total time and the time left or finished on their own line`() {
+        val book = AppMediaItemFixtures.audiobook()
+            .copy(duration = 37_440.0, resumePositionMs = 26_640_000, publisher = "Pub House")
+        var item by mutableStateOf(book)
+
+        composeTestRule.setInspectableContent { ItemHeader(item = item) }
+
+        val total = Res.string.item_duration_hours_minutes.get(10, 24)
+        val left = Res.string.item_time_left.get(Res.string.item_duration_hours.get(3))
+        composeTestRule.onNodeWithText("$total · $left").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(Res.string.item_publisher.get("Pub House")).assertIsDisplayed()
+
+        item = book.copy(fullyPlayed = true)
+        composeTestRule.onNodeWithText("$total · ${Res.string.item_finished.get()}").assertIsDisplayed()
     }
 
     @Test

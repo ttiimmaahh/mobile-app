@@ -188,6 +188,9 @@ fun TentNowPlaying(
         providerViewModel = providerViewModel,
         playlistActions = actionsViewModel,
         onNavigateToItem = { dialogRequest = null },
+        onRequestChange = { dialogRequest = it },
+        // This screen has no keep-screen-on badge, so it never asks for that dialog.
+        onKeepScreenOn = {},
         onDismiss = { dialogRequest = null },
     )
 

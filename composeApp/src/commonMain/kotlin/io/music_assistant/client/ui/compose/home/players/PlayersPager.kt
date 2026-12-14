@@ -69,8 +69,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -108,6 +110,7 @@ import io.music_assistant.client.data.model.client.waveformKey
 import io.music_assistant.client.data.play.PlayMode
 import io.music_assistant.client.data.repository.QueueOverlayRepository
 import io.music_assistant.client.data.share.DeviceAudioRouter
+import io.music_assistant.client.settings.TimelineEndLabel
 import io.music_assistant.client.ui.alphaOn
 import io.music_assistant.client.ui.compose.common.CenteredThreeSlotRow
 import io.music_assistant.client.ui.compose.common.DataState
@@ -118,7 +121,6 @@ import io.music_assistant.client.ui.compose.common.OverflowMenuDivider
 import io.music_assistant.client.ui.compose.common.OverflowMenuEntry
 import io.music_assistant.client.ui.compose.common.OverflowMenuOption
 import io.music_assistant.client.ui.compose.common.PlayerColors
-import io.music_assistant.client.ui.compose.common.ToastState
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
 import io.music_assistant.client.ui.compose.common.action.QueueAction
 import io.music_assistant.client.ui.compose.common.bufferIndicatorMenuOption
@@ -139,6 +141,7 @@ import io.music_assistant.client.ui.compose.home.CollapsibleQueue
 import io.music_assistant.client.ui.compose.home.FloatingCapsule
 import io.music_assistant.client.ui.compose.home.HomeScreenViewModel
 import io.music_assistant.client.ui.compose.home.HorizontalPagerIndicator
+import io.music_assistant.client.ui.compose.home.OnQueueViewport
 import io.music_assistant.client.ui.compose.home.Queue
 import io.music_assistant.client.ui.compose.home.players.share.DeviceAudioIcon
 import io.music_assistant.client.ui.compose.home.players.share.SharedDeviceInfo
@@ -146,11 +149,14 @@ import io.music_assistant.client.ui.compose.home.players.share.StopDeviceAudioIc
 import io.music_assistant.client.ui.compose.home.players.share.rememberDeviceAudioShareUi
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.inactive
+import io.music_assistant.client.ui.utils.DisplayString
 import io.music_assistant.client.ui.utils.FloatingBarsMetrics
 import io.music_assistant.client.ui.utils.FoldRegion
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingBarsState
+import io.music_assistant.client.ui.utils.ToastState
 import io.music_assistant.client.ui.utils.WindowClass
+import io.music_assistant.client.utils.KeepScreenOn
 import io.music_assistant.client.utils.conditional
 import io.music_assistant.sendspin.api.PlayerState
 import kotlinx.coroutines.flow.Flow
@@ -261,6 +267,7 @@ fun PlayersPager(
         val repeatLocksAutoplay by homeScreenViewModel.repeatLocksAutoplay
             .collectAsStateWithLifecycle()
         val showWaveform by homeScreenViewModel.showWaveform.collectAsStateWithLifecycle()
+        val timelineEndLabel by homeScreenViewModel.timelineEndLabel.collectAsStateWithLifecycle()
         val waveformSupported by homeScreenViewModel.waveformSupported.collectAsStateWithLifecycle()
         val announcementAvailability by koinInject<AnnouncementRepository>().availability
             .collectAsStateWithLifecycle()
@@ -292,11 +299,19 @@ fun PlayersPager(
         // resolves the request against the newest player data and clears it once the player or
         // the track it names is gone.
         var dialogRequest by remember { mutableStateOf<PlayerDialogRequest?>(null) }
+        // Keeps the screen on with the expanded player. One flag for the pager, so a swipe to
+        // another player keeps it. The collapse resets it, and the `expanded` guard below drops
+        // the lock in the same frame, so the lock can never outlive the expanded player.
+        var keepScreenOn by remember { mutableStateOf(false) }
         // Only the expanded player has the lyrics button. Lyrics beside the player close with it, so a
         // later fold or rotation cannot show them in a sheet over the collapsed player.
         LaunchedEffect(expanded) {
-            if (!expanded && dialogRequest is PlayerDialogRequest.Lyrics) dialogRequest = null
+            if (!expanded) {
+                keepScreenOn = false
+                if (dialogRequest is PlayerDialogRequest.Lyrics) dialogRequest = null
+            }
         }
+        KeepScreenOn(enabled = expanded && keepScreenOn)
         PlayerDialogHost(
             request = dialogRequest,
             players = playerDataList,
@@ -304,10 +319,12 @@ fun PlayersPager(
             dspSettingsViewModel = dspSettingsViewModel,
             providerViewModel = providerViewModel,
             playlistActions = actionsViewModel,
+            onKeepScreenOn = { keepScreenOn = true },
             onNavigateToItem = {
                 navigateToItem(it)
                 onClose()
             },
+            onRequestChange = { dialogRequest = it },
             onDismiss = { dialogRequest = null },
         )
 
@@ -421,6 +438,16 @@ fun PlayersPager(
                 val onSleepTimerButton: () -> Unit = remember(playerId) {
                     {
                         dialogRequest = PlayerDialogRequest.SleepTimer(playerId)
+                    }
+                }
+                // Turning on goes through the warning dialog; turning off is immediate.
+                val onToggleKeepScreenOn: (Boolean) -> Unit = remember(playerId) {
+                    {
+                        if (it) {
+                            keepScreenOn = false
+                        } else {
+                            dialogRequest = PlayerDialogRequest.KeepScreenOn(playerId)
+                        }
                     }
                 }
                 val onAnnounceButton: () -> Unit = remember(playerId) {
@@ -567,6 +594,8 @@ fun PlayersPager(
                                     !player.player.isGroup && grantedScopes.canConfigurePlayers
                                 },
                                 onSleepTimerButton = onSleepTimerButton.takeIf { sleepTimerSupported },
+                                keepScreenOn = keepScreenOn,
+                                onToggleKeepScreenOn = onToggleKeepScreenOn,
                                 repeatLocksAutoplay = repeatLocksAutoplay,
                                 // Voice is never offered for the phone's own player, so it alone can't show the entry.
                                 onAnnounceButton = onAnnounceButton.takeIf {
@@ -590,6 +619,7 @@ fun PlayersPager(
                                     streamFavoriteSupported && player.hasFavoritableStreamTrack(),
                                 onClose = onClose,
                                 queueAction = { homeScreenViewModel.queueAction(it) },
+                                onQueueViewport = homeScreenViewModel::onQueueViewport,
                                 allPlayers = playerDataList,
                                 moveToPlayer = moveToPlayer,
                                 isWideScreen = isWideScreen,
@@ -613,6 +643,7 @@ fun PlayersPager(
                                                 request = request,
                                                 players = playerDataList,
                                                 homeScreenViewModel = homeScreenViewModel,
+                                                onRequestChange = { dialogRequest = it },
                                                 onDismiss = { dialogRequest = null },
                                                 modifier = pageModifier,
                                             )
@@ -622,10 +653,14 @@ fun PlayersPager(
                                 onPlaybackSpeedClick = onPlaybackSpeedClick,
                                 onChooseArtist = onChooseArtist,
                                 chapterProgressEnabled = chapterProgressEnabled,
+                                onChapterProgressChange = homeScreenViewModel::setChapterProgress,
+                                timelineEndLabel = timelineEndLabel,
+                                onTimelineEndLabelChange = homeScreenViewModel::setTimelineEndLabel,
                                 waveform = waveform,
                                 waveformToggleAvailable = waveformSupported && currentTrack != null,
                                 queueDjMenu = player.queueId?.let { queueDjState?.menuFor(it) },
                                 onQueueDjSelected = queueDjViewModel::select,
+                                showToast = { toastState.showToast(it) },
                             )
                         }
                     }
@@ -703,6 +738,8 @@ private fun ExpandedPlayerPage(
     onGroup: () -> Unit,
     onDspButton: (() -> Unit)?,
     onSleepTimerButton: (() -> Unit)?,
+    keepScreenOn: Boolean = false,
+    onToggleKeepScreenOn: (current: Boolean) -> Unit = {},
     repeatLocksAutoplay: Boolean,
     onAnnounceButton: (() -> Unit)?,
     onAmbientSoundButton: (() -> Unit)?,
@@ -718,6 +755,7 @@ private fun ExpandedPlayerPage(
     canFavoriteStream: Boolean = false,
     onClose: () -> Unit,
     queueAction: (QueueAction) -> Unit,
+    onQueueViewport: OnQueueViewport = { _, _ -> },
     allPlayers: List<PlayerData>,
     moveToPlayer: (String) -> Unit,
     isWideScreen: Boolean,
@@ -735,6 +773,9 @@ private fun ExpandedPlayerPage(
     onAudioChainClick: () -> Unit = {},
     onPlaybackSpeedClick: () -> Unit = {},
     chapterProgressEnabled: Boolean = true,
+    onChapterProgressChange: (Boolean) -> Unit = {},
+    timelineEndLabel: TimelineEndLabel = TimelineEndLabel.DURATION,
+    onTimelineEndLabelChange: (TimelineEndLabel) -> Unit = {},
     waveform: List<Float>? = null,
     // Whether the overflow menu offers the waveform toggle: a track on a server with waveforms.
     waveformToggleAvailable: Boolean = false,
@@ -743,6 +784,7 @@ private fun ExpandedPlayerPage(
     // The left edge of the pager in the window. See [pageSplitOrNull].
     pagerStart: Dp = 0.dp,
     leftPageOverride: (@Composable (Modifier) -> Unit)? = null,
+    showToast: (DisplayString) -> Unit,
 ) {
     // The queue sits beside the player whenever the window is wide (see
     // [WindowClass.isWide]); otherwise it collapses underneath it. The two panes
@@ -760,12 +802,31 @@ private fun ExpandedPlayerPage(
     val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
     // Minimum gesture speed (px/s) to count as a fling rather than a slow drag.
     val minFlingVelocityPx = with(LocalDensity.current) { 1000.dp.toPx() }
-    val queueCollapseNestedScroll = remember(onExpandQueue, minFlingVelocityPx) {
+    // Stable handlers, because they key the gesture detectors below.
+    val closeQueue = remember(onExpandQueue) { { onExpandQueue(false) } }
+    val openQueue: (() -> Unit)? = remember(onExpandQueue, showSideQueue) {
+        if (showSideQueue) null else fun() { onExpandQueue(true) }
+    }
+    val queueCollapseNestedScroll = remember(closeQueue, minFlingVelocityPx) {
         object : NestedScrollConnection {
+            // Whether the queue list moved in the running gesture. A fling that rolls the list
+            // to its top keeps velocity, and that gesture belongs to the scroll, not to the close.
+            private var listScrolled = false
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) listScrolled = true
+                return Offset.Zero
+            }
+
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                // available.y is the leftover downward fling velocity once the queue list
-                // can no longer scroll (i.e. it's at the top) — a genuine downward fling.
-                if (available.y > minFlingVelocityPx) onExpandQueue(false)
+                // The list ends every drag with a fling, so this is the end of the gesture.
+                // available.y is the downward velocity the list could not use. The queue closes
+                // only when the list could not scroll at all: it was at the top, or too short.
+                // The fling scroll also passes onPostScroll, so the flag covers it. The consumed
+                // velocity does not tell: a fling on a list at its top still reports some.
+                val scrolled = listScrolled
+                listScrolled = false
+                if (!scrolled && available.y > minFlingVelocityPx) closeQueue()
                 return Velocity.Zero
             }
         }
@@ -792,8 +853,11 @@ private fun ExpandedPlayerPage(
                         isCurrentPage = isCurrentPage,
                         contentPadding = contentPadding,
                         queueAction = queueAction,
+                        onViewport = onQueueViewport,
                         onAddToPlaylist = onAddToPlaylist,
                         livePositionFlow = livePositionFlow,
+                        repeatLocksAutoplay = repeatLocksAutoplay,
+                        onOpenItem = navigateAndClose,
                         onChapterClick = { chapter ->
                             playerAction(player, PlayerAction.SeekTo(chapterSeekSeconds(chapter.start)))
                         },
@@ -865,6 +929,9 @@ private fun ExpandedPlayerPage(
                 onToggleCrossfade = { current ->
                     playerAction(player, PlayerAction.ToggleCrossfade(current = current))
                 },
+                keepScreenOn = keepScreenOn,
+                onToggleKeepScreenOn = onToggleKeepScreenOn,
+                showToast = showToast,
             )
 
             AnimatedVisibility(
@@ -877,7 +944,8 @@ private fun ExpandedPlayerPage(
                         .padding(top = 2.dp)
                         .fillMaxWidth()
                         .wrapContentSize()
-                        .clickable { onExpandQueue(false) },
+                        .clickable { onExpandQueue(false) }
+                        .verticalFling(dismissThresholdPx, minFlingVelocityPx, onDown = closeQueue),
                 ) {
                     CompactPlayerItem(
                         modifier = Modifier,
@@ -916,49 +984,15 @@ private fun ExpandedPlayerPage(
                             enter = fadeIn(tween(300)) + expandVertically(tween(300)),
                             exit = fadeOut(tween(200)) + shrinkVertically(tween(300)),
                         ) {
-                            FullPlayerItem(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .pointerInput(
-                                        onClose,
-                                        onExpandQueue,
-                                        showSideQueue,
-                                        dismissThresholdPx,
-                                        minFlingVelocityPx,
-                                    ) {
-                                        var totalDrag = 0f
-                                        val velocityTracker = VelocityTracker()
-                                        detectVerticalDragGestures(
-                                            onDragStart = {
-                                                totalDrag = 0f
-                                                velocityTracker.resetTracking()
-                                            },
-                                            onDragCancel = {
-                                                totalDrag = 0f
-                                                velocityTracker.resetTracking()
-                                            },
-                                            onVerticalDrag = { change, dragAmount ->
-                                                totalDrag += dragAmount
-                                                velocityTracker.addPointerInputChange(change)
-                                            },
-                                            onDragEnd = {
-                                                // Fire only on a true fling: far enough AND fast enough,
-                                                // so a slow crawl past the threshold no longer triggers.
-                                                val velocity = velocityTracker.calculateVelocity().y
-                                                if (totalDrag > dismissThresholdPx &&
-                                                    velocity > minFlingVelocityPx
-                                                ) {
-                                                    onClose()
-                                                } else if (!showSideQueue &&
-                                                    totalDrag < -dismissThresholdPx &&
-                                                    velocity < -minFlingVelocityPx
-                                                ) {
-                                                    onExpandQueue(true)
-                                                }
-                                                totalDrag = 0f
-                                            },
-                                        )
-                                    },
+                                FullPlayerItem(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalFling(
+                                            dismissThresholdPx,
+                                            minFlingVelocityPx,
+                                            onDown = onClose,
+                                            onUp = openQueue,
+                                        ),
                                 item = player,
                                 artworkIcon = DeviceAudioIcon.takeIf { playsDeviceAudio },
                                 colors = colors,
@@ -974,6 +1008,9 @@ private fun ExpandedPlayerPage(
                                 livePositionFlow = livePositionFlow,
                                 bufferedAheadSecFlow = bufferedAheadSecFlow,
                                 chapterProgressEnabled = chapterProgressEnabled,
+                                onChapterProgressChange = onChapterProgressChange,
+                                timelineEndLabel = timelineEndLabel,
+                                onTimelineEndLabelChange = onTimelineEndLabelChange,
                                 waveform = waveform,
                                 navigateToItem = navigateAndClose,
                                 onChooseArtist = onChooseArtist,
@@ -1120,7 +1157,10 @@ private fun ExpandedPlayerPage(
                             onQueueExpandedSwitch = { onExpandQueue(!isQueueExpanded) },
                             onGoToLibrary = onClose,
                             queueAction = queueAction,
+                            onViewport = onQueueViewport,
                             tint = colors.controlTint,
+                            repeatLocksAutoplay = repeatLocksAutoplay,
+                            onOpenItem = navigateAndClose,
                             isCurrentPage = isCurrentPage,
                             contentPadding = contentPadding,
                             livePositionFlow = livePositionFlow,
@@ -1145,8 +1185,11 @@ private fun ExpandedPlayerPage(
                         isCurrentPage = isCurrentPage,
                         contentPadding = contentPadding,
                         queueAction = queueAction,
+                        onViewport = onQueueViewport,
                         onAddToPlaylist = onAddToPlaylist,
                         livePositionFlow = livePositionFlow,
+                        repeatLocksAutoplay = repeatLocksAutoplay,
+                        onOpenItem = navigateAndClose,
                         onChapterClick = { chapter ->
                             playerAction(player, PlayerAction.SeekTo(chapterSeekSeconds(chapter.start)))
                         },
@@ -1184,7 +1227,7 @@ private fun PlayerOverflowMenu(
     val queueData = currentPlayer.queue as? DataState.Data
     val queueInfo = queueData?.data?.info
     val queueId = queueInfo?.id
-    val queueHasItems = !(queueData?.data?.items as? DataState.Data)?.data.isNullOrEmpty()
+    val queueHasItems = queueData?.data?.items?.isEmpty == false
     val queueOptions = if (queueId != null && queueHasItems) {
         buildList {
             add(
@@ -1531,6 +1574,7 @@ fun ExpandedPlayerPagePreview() {
             contentPadding = PaddingValues(),
             isCurrentPage = true,
             livePositionFlow = null,
+            showToast = {},
         )
     }
 }
@@ -1571,6 +1615,7 @@ fun ExpandedPlayerPageMediumScreenPreview() {
             contentPadding = PaddingValues(),
             isCurrentPage = true,
             livePositionFlow = null,
+            showToast = {},
         )
     }
 }
@@ -1611,6 +1656,7 @@ fun ExpandedPlayerPageExpandedScreenPreview() {
             contentPadding = PaddingValues(),
             isCurrentPage = true,
             livePositionFlow = null,
+            showToast = {},
         )
     }
 }
@@ -1655,6 +1701,7 @@ fun ExpandedPlayerPageExpandedScreenPlusPreview() {
             contentPadding = PaddingValues(),
             isCurrentPage = true,
             livePositionFlow = null,
+            showToast = {},
         )
     }
 }
@@ -1696,6 +1743,7 @@ fun ExpandedPlayerPagePhoneLandscapePreview() {
             contentPadding = PaddingValues(),
             isCurrentPage = true,
             livePositionFlow = null,
+            showToast = {},
         )
     }
 }
@@ -1736,6 +1784,44 @@ fun ExpandedPlayerPageLargeScreenPreview() {
             contentPadding = PaddingValues(),
             isCurrentPage = true,
             livePositionFlow = null,
+            showToast = {},
         )
     }
+}
+
+/**
+ * Runs [onDown] or [onUp] on a vertical fling: a drag past [thresholdPx] that ends faster than
+ * [minVelocityPx] (px/s), so a slow crawl past the threshold does nothing. A null handler
+ * ignores that direction.
+ */
+private fun Modifier.verticalFling(
+    thresholdPx: Float,
+    minVelocityPx: Float,
+    onDown: (() -> Unit)?,
+    onUp: (() -> Unit)? = null,
+): Modifier = pointerInput(thresholdPx, minVelocityPx, onDown, onUp) {
+    var totalDrag = 0f
+    val velocityTracker = VelocityTracker()
+    detectVerticalDragGestures(
+        onDragStart = {
+            totalDrag = 0f
+            velocityTracker.resetTracking()
+        },
+        onDragCancel = {
+            totalDrag = 0f
+            velocityTracker.resetTracking()
+        },
+        onVerticalDrag = { change, dragAmount ->
+            totalDrag += dragAmount
+            velocityTracker.addPointerInputChange(change)
+        },
+        onDragEnd = {
+            val velocity = velocityTracker.calculateVelocity().y
+            when {
+                totalDrag > thresholdPx && velocity > minVelocityPx -> onDown?.invoke()
+                totalDrag < -thresholdPx && velocity < -minVelocityPx -> onUp?.invoke()
+            }
+            totalDrag = 0f
+        },
+    )
 }

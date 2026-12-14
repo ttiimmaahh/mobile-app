@@ -2,7 +2,6 @@ package io.music_assistant.client.settings
 
 import com.russhwolf.settings.Settings
 import io.music_assistant.client.api.ConnectionInfo
-import io.music_assistant.client.data.model.client.ClickContext
 import io.music_assistant.client.data.model.client.GenreEmptyFilter
 import io.music_assistant.client.data.model.client.ItemKind
 import io.music_assistant.client.data.model.client.LibraryFilters
@@ -12,9 +11,9 @@ import io.music_assistant.client.data.model.client.SortField
 import io.music_assistant.client.data.model.client.SortOption
 import io.music_assistant.client.data.model.client.SubItemContext
 import io.music_assistant.client.ui.theme.AccentColor
-import io.music_assistant.client.ui.theme.ThemeSetting
 import io.music_assistant.client.utils.myJson
 import io.music_assistant.sendspin.api.AudioCodec
+import io.music_assistant.sendspin.api.SampleRateRange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,33 +69,26 @@ class SettingsRepository(
         settings.getStringOrNull(key)
             ?.takeIf { !secrets.hasKey(key) }
             ?.let { secrets.putString(key, it) }
-        settings.remove(key)
+        removeIfMoved(key)
     }
 
     private fun moveInt(key: String) {
         settings.getIntOrNull(key)
             ?.takeIf { !secrets.hasKey(key) }
             ?.let { secrets.putInt(key, it) }
-        settings.remove(key)
+        removeIfMoved(key)
     }
 
     private fun moveBoolean(key: String) {
         settings.getBooleanOrNull(key)
             ?.takeIf { !secrets.hasKey(key) }
             ?.let { secrets.putBoolean(key, it) }
-        settings.remove(key)
+        removeIfMoved(key)
     }
 
-    private val _theme = MutableStateFlow(
-        ThemeSetting.valueOf(
-            settings.getString("theme", ThemeSetting.FollowSystem.name),
-        ),
-    )
-    val theme = _theme.asStateFlow()
-
-    fun switchTheme(theme: ThemeSetting) {
-        settings.putString("theme", theme.name)
-        _theme.update { theme }
+    /** A write that the secrets store dropped leaves the value here, and the next start tries again. */
+    private fun removeIfMoved(key: String) {
+        if (secrets.hasKey(key)) settings.remove(key)
     }
 
     private val _accentColor = MutableStateFlow(
@@ -137,28 +129,54 @@ class SettingsRepository(
     }
 
     /**
-     * Get the authentication token of a specific server.
-     *
-     * The key is the server's own `server_id`, not its address. One address can host
-     * different servers over time, so an address key can hand a token to the wrong server.
-     *
-     * @param serverId `ServerInfo.serverId` of the server.
+     * The token of one user on one server. The key is the server's own `server_id`, not its
+     * address. One address can host different servers over time, so an address key can hand
+     * a token to the wrong server.
      */
-    fun getTokenForServer(serverId: String): String? {
-        return secrets.getStringOrNull("$TOKEN_PREFIX$serverId")?.takeIf { it.isNotBlank() }
-    }
+    fun getToken(serverId: String, userId: String): String? =
+        secrets.getStringOrNull(tokenKey(serverId, userId))?.takeIf { it.isNotBlank() }
+
+    /** Saves the token of one user on one server. A null [token] removes it. */
+    fun setToken(serverId: String, userId: String, token: String?) =
+        writeSecret(tokenKey(serverId, userId), token)
 
     /**
-     * Save the authentication token of a specific server.
-     * @param serverId `ServerInfo.serverId` of the server.
-     * @param token Authentication token (null to clear)
+     * The token that a version before user rows saved for a server. It has no user until it
+     * signs in once more; the sign-in then moves it under the user. Tests use the setter to
+     * stand in for such an install.
      */
-    fun setTokenForServer(serverId: String, token: String?) {
-        if (token.isNullOrBlank()) {
-            secrets.remove("$TOKEN_PREFIX$serverId")
-        } else {
-            secrets.putString("$TOKEN_PREFIX$serverId", token)
-        }
+    fun getTokenForServer(serverId: String): String? =
+        secrets.getStringOrNull("$TOKEN_PREFIX$serverId")?.takeIf { it.isNotBlank() }
+
+    fun setTokenForServer(serverId: String, token: String?) = writeSecret("$TOKEN_PREFIX$serverId", token)
+
+    /** The sign-in to try on a server: its most recent user with a token, or the token without a user. */
+    fun savedLogin(serverId: String): SavedLogin? =
+        _knownUsers.value[serverId].orEmpty()
+            .firstNotNullOfOrNull { user -> getToken(serverId, user.userId)?.let { SavedLogin(user.userId, it) } }
+            ?: getTokenForServer(serverId)?.let { SavedLogin(null, it) }
+
+    private fun writeSecret(key: String, value: String?) {
+        if (value.isNullOrBlank()) secrets.remove(key) else secrets.putString(key, value)
+        _tokenRevision.update { it + 1 }
+    }
+
+    private fun tokenKey(serverId: String, userId: String) = "$TOKEN_PREFIX${serverId}_$userId"
+
+    /** Counts the token writes, so a list that shows who has a token can follow them. */
+    private val _tokenRevision = MutableStateFlow(0)
+    val tokenRevision = _tokenRevision.asStateFlow()
+
+    /**
+     * The name of the user that a connection to [serverIdentifier] signs in as. Null when no
+     * saved sign-in runs: none is saved, a logout blocks it, or the token predates user rows.
+     */
+    fun savedUserName(serverIdentifier: String): String? {
+        if (autoLoginBlocked) return null
+        return _connectionHistory.value
+            .filter { it.serverIdentifier == serverIdentifier }
+            .firstNotNullOfOrNull { entry -> entry.serverId?.let { id -> savedLogin(id)?.let { id to it } } }
+            ?.let { (serverId, login) -> _knownUsers.value[serverId]?.firstOrNull { it.userId == login.userId }?.name }
     }
 
     /**
@@ -172,8 +190,51 @@ class SettingsRepository(
     fun hasCredentialsForAddress(serverIdentifier: String): Boolean {
         return _connectionHistory.value.any { entry ->
             entry.serverIdentifier == serverIdentifier &&
-                entry.serverId?.let { getTokenForServer(it) } != null
+                entry.serverId?.let { savedLogin(it) } != null
         }
+    }
+
+    // The users that signed in on each server, most recent first. The list names the servers
+    // and the users of the owner, so it stays in the secrets store, out of the backups.
+    private val _knownUsers = MutableStateFlow(
+        secrets.getStringOrNull(KNOWN_USERS_KEY)
+            ?.let { runCatching { myJson.decodeFromString<Map<String, List<KnownUser>>>(it) }.getOrNull() }
+            .orEmpty(),
+    )
+    val knownUsers = _knownUsers.asStateFlow()
+
+    /** Puts [user] first in the list of [serverId], with its sign-in time. */
+    fun rememberUser(serverId: String, user: KnownUser) = updateKnownUsers(serverId) { users ->
+        listOf(user) + users.filter { it.userId != user.userId }
+    }
+
+    /** Makes the user the most recent one of the server, so the next sign-in tries its token. */
+    fun touchUser(serverId: String, userId: String, now: Long) = updateKnownUsers(serverId) { users ->
+        users.firstOrNull { it.userId == userId }?.let { listOf(it.copy(lastUsedAt = now)) + (users - it) } ?: users
+    }
+
+    /** Removes the user row and its token. */
+    fun forgetUser(serverId: String, userId: String) {
+        setToken(serverId, userId, null)
+        updateKnownUsers(serverId) { users -> users.filter { it.userId != userId } }
+    }
+
+    /** Removes the addresses, the users and the tokens of the server. */
+    fun forgetServer(serverId: String) {
+        _knownUsers.value[serverId].orEmpty().forEach { setToken(serverId, it.userId, null) }
+        setTokenForServer(serverId, null)
+        updateKnownUsers(serverId) { emptyList() }
+        val updated = _connectionHistory.value.filter { it.serverId != serverId }
+        secrets.putString("connection_history", myJson.encodeToString(updated))
+        _connectionHistory.update { updated }
+    }
+
+    private fun updateKnownUsers(serverId: String, change: (List<KnownUser>) -> List<KnownUser>) {
+        val updated = _knownUsers.value.toMutableMap().apply {
+            change(this[serverId].orEmpty()).let { if (it.isEmpty()) remove(serverId) else put(serverId, it) }
+        }
+        secrets.putString(KNOWN_USERS_KEY, myJson.encodeToString(updated))
+        _knownUsers.update { updated }
     }
 
     @OptIn(ExperimentalUuidApi::class)
@@ -196,6 +257,14 @@ class SettingsRepository(
         _playersSorting.update { newValue }
     }
 
+    /**
+     * True after a logout, and after a tap on a known user without a token, until a sign-in that
+     * the user starts. The saved sign-in waits while it is true, also after a restart.
+     */
+    var autoLoginBlocked: Boolean
+        get() = settings.getBoolean("auto_login_blocked", false)
+        set(value) = settings.putBoolean("auto_login_blocked", value)
+
     private val _hideUnavailablePlayers = MutableStateFlow(
         settings.getBoolean("hide_unavailable_players", false),
     )
@@ -206,39 +275,23 @@ class SettingsRepository(
         _hideUnavailablePlayers.update { hide }
     }
 
-    // Home-screen rows: visibility + user-defined order in a single ordered list.
-    // Order = display sort; enabled=false = hidden. JSON-encoded because folder
-    // ids are arbitrary server strings (may contain the delimiters a flat string
-    // encoding would rely on). Reconciliation against the live server list happens
-    // at the ViewModel/UI boundary — the repo deals with raw id/enabled pairs only.
+    // The home layout of app versions before the server stored it (`discover.rows`), in the
+    // display order, `enabled = false` for a hidden row. Read once to move it to the server.
     @Serializable
-    data class HomeRowPref(val id: String, val enabled: Boolean)
+    data class LocalHomeRow(val id: String, val enabled: Boolean)
 
-    private val _homeRowsConfig = MutableStateFlow(loadHomeRowsConfig())
-    val homeRowsConfig = _homeRowsConfig.asStateFlow()
-
-    private fun loadHomeRowsConfig(): List<HomeRowPref> {
-        settings.getStringOrNull("home_rows_config")?.let { raw ->
-            return runCatching {
-                myJson.decodeFromString<List<HomeRowPref>>(raw)
-            }.getOrDefault(emptyList())
-        }
-        // Legacy migration.
-        val legacy = settings.getStringOrNull("hidden_recommendation_folders")
-            ?.split(",")
-            ?.filter { it.isNotBlank() }
-        return legacy
-            ?.map { HomeRowPref(id = it, enabled = false) }
-            ?.also {
-                settings.putString("home_rows_config", myJson.encodeToString(it))
-                settings.remove("hidden_recommendation_folders")
-            }
+    fun localHomeRows(): List<LocalHomeRow> =
+        settings.getStringOrNull(LOCAL_HOME_ROWS_KEY)
+            ?.let { raw -> runCatching { myJson.decodeFromString<List<LocalHomeRow>>(raw) }.getOrNull() }
+            ?: settings.getStringOrNull(LEGACY_HIDDEN_FOLDERS_KEY)
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.map { LocalHomeRow(id = it, enabled = false) }
             ?: emptyList()
-    }
 
-    fun setHomeRowsConfig(config: List<HomeRowPref>) {
-        settings.putString("home_rows_config", myJson.encodeToString(config))
-        _homeRowsConfig.update { config }
+    fun clearLocalHomeRows() {
+        settings.remove(LOCAL_HOME_ROWS_KEY)
+        settings.remove(LEGACY_HIDDEN_FOLDERS_KEY)
     }
 
     // Library tabs visibility + ordering. Stored as comma-separated "NAME:0|1"
@@ -286,37 +339,6 @@ class SettingsRepository(
         val encoded = config.joinToString(",") { "${it.name}:${if (it.enabled) "1" else "0"}" }
         settings.putString("car_tabs_config", encoded)
         _carTabsConfig.update { config }
-    }
-
-    // Default click action keyed by item kind then context. JSON map of
-    // ItemKind.name -> (ClickContext.name -> DefaultClickAction.name). Absent keys
-    // resolve to PLAY_NOW at the call site (= the historic hard-coded behavior), so there's
-    // nothing to migrate.
-    private val _defaultClickActions = MutableStateFlow(loadDefaultClickActions())
-    val defaultClickActions = _defaultClickActions.asStateFlow()
-
-    private fun loadDefaultClickActions(): Map<ItemKind, Map<ClickContext, DefaultClickOption>> {
-        val raw = settings.getStringOrNull("default_click_actions") ?: return emptyMap()
-        return runCatching {
-            myJson.decodeFromString<Map<String, Map<String, String>>>(raw).mapNotNull { (k, perContext) ->
-                val kind = runCatching { ItemKind.valueOf(k) }.getOrNull() ?: return@mapNotNull null
-                kind to perContext.mapNotNull { (c, v) ->
-                    val ctx = runCatching { ClickContext.valueOf(c) }.getOrNull() ?: return@mapNotNull null
-                    val action = runCatching { DefaultClickOption.valueOf(v) }.getOrNull() ?: return@mapNotNull null
-                    ctx to action
-                }.toMap()
-            }.toMap()
-        }.getOrDefault(emptyMap())
-    }
-
-    /** Replaces the per-context table for a single [kind]; other kinds are preserved. */
-    fun setDefaultClickActions(kind: ItemKind, perContext: Map<ClickContext, DefaultClickOption>) {
-        val updated = _defaultClickActions.value.toMutableMap().apply { put(kind, perContext) }
-        val encoded = myJson.encodeToString(
-            updated.entries.associate { (k, m) -> k.name to m.entries.associate { it.key.name to it.value.name } },
-        )
-        settings.putString("default_click_actions", encoded)
-        _defaultClickActions.update { updated }
     }
 
     // Car (Android Auto / CarPlay) per-kind tap action. JSON map ItemKind.name ->
@@ -516,6 +538,9 @@ class SettingsRepository(
             codecPreference = storedCodecOrPinnedDefault(),
             bitDepth = settings.getInt("sendspin_bit_depth", BIT_DEPTH_DEFAULT)
                 .takeIf { it == BIT_DEPTH_HI_RES } ?: BIT_DEPTH_DEFAULT,
+            sampleRates = settings.getStringOrNull("sendspin_sample_rates")
+                ?.let { name -> SampleRateRange.entries.firstOrNull { it.name == name } }
+                ?: SampleRateRange.STANDARD,
             connectionOverride = SendspinConnectionSettings(
                 // Migration logic: if user has custom host or non-default port, they're using custom connection
                 enabled = settings.getBooleanOrNull("sendspin_use_custom_connection") ?: run {
@@ -534,6 +559,7 @@ class SettingsRepository(
                     ?.let { name -> SendspinConnectionAuth.entries.firstOrNull { it.name == name } }
                     ?: SendspinConnectionAuth.MUSIC_ASSISTANT,
             ),
+            serverVolume = settings.getBoolean("sendspin_server_volume", false),
         ),
     )
     val sendspinPlayerSettings = _sendspinPlayerSettings.asStateFlow()
@@ -560,6 +586,8 @@ class SettingsRepository(
         settings.remove("sendspin_buffer_capacity_mb") // Replaced by the seconds above.
         settings.putString("sendspin_codec_preference", value.codecPreference.name)
         settings.putInt("sendspin_bit_depth", value.bitDepth)
+        settings.putString("sendspin_sample_rates", value.sampleRates.name)
+        settings.putBoolean("sendspin_server_volume", value.serverVolume)
         with(value.connectionOverride) {
             settings.putBoolean("sendspin_use_custom_connection", enabled)
             settings.putBoolean("sendspin_use_tls", tls)
@@ -592,6 +620,56 @@ class SettingsRepository(
     fun setShowWaveform(show: Boolean) {
         settings.putBoolean("show_waveform", show)
         _showWaveform.update { show }
+    }
+
+    // The end label of the player timeline, for all players. A tap on the label switches it.
+    private val _timelineEndLabel = MutableStateFlow(
+        settings.getStringOrNull("timeline_end_label")
+            ?.let { name -> TimelineEndLabel.entries.firstOrNull { it.name == name } }
+            ?: TimelineEndLabel.DURATION,
+    )
+    val timelineEndLabel = _timelineEndLabel.asStateFlow()
+
+    fun setTimelineEndLabel(label: TimelineEndLabel) {
+        settings.putString("timeline_end_label", label.name)
+        _timelineEndLabel.update { label }
+    }
+
+    // The last tab of the announcement dialog, so a user who always speaks opens on Speak.
+    private val _announcementMode = MutableStateFlow(
+        settings.getStringOrNull("announcement_mode")
+            ?.let { name -> AnnouncementMode.entries.firstOrNull { it.name == name } }
+            ?: AnnouncementMode.TYPE,
+    )
+    val announcementMode = _announcementMode.asStateFlow()
+
+    fun setAnnouncementMode(mode: AnnouncementMode) {
+        settings.putString("announcement_mode", mode.name)
+        _announcementMode.update { mode }
+    }
+
+    // The chime before an announcement, for all players. Null until the user flips the switch
+    // for the first time: the player's own setting applies until then.
+    private val _announcementChime = MutableStateFlow(settings.getBooleanOrNull("announcement_chime"))
+    val announcementChime = _announcementChime.asStateFlow()
+
+    fun setAnnouncementChime(chime: Boolean) {
+        settings.putBoolean("announcement_chime", chime)
+        _announcementChime.update { chime }
+    }
+
+    // Microphone boost of a spoken announcement, in dB. Phones record speech at very different
+    // levels, so this is a one-time adjustment for each device.
+    private val _announcementMicGainDb = MutableStateFlow(
+        settings.getInt("announcement_mic_gain_db", ANNOUNCEMENT_MIC_GAIN_DEFAULT_DB)
+            .coerceIn(ANNOUNCEMENT_MIC_GAIN_RANGE_DB),
+    )
+    val announcementMicGainDb = _announcementMicGainDb.asStateFlow()
+
+    fun setAnnouncementMicGainDb(db: Int) {
+        val clamped = db.coerceIn(ANNOUNCEMENT_MIC_GAIN_RANGE_DB)
+        settings.putInt("announcement_mic_gain_db", clamped)
+        _announcementMicGainDb.update { clamped }
     }
 
     // User-tuned client-side playback delay (ms). LocalPlayerAdapter negates it
@@ -664,23 +742,17 @@ class SettingsRepository(
         _lastConnectionMode.update { mode }
     }
 
-    // Persisted user player choice. Null means "no explicit choice yet" — on
-    // first launch the resolver in `MainDataSource.resolveSelectedPlayerId`
-    // falls back to the first visible player. Written by
-    // `MainDataSource.selectPlayer` (driven by the in-app player picker); no
-    // other path touches it today.
-    private val _lastSelectedPlayerId = MutableStateFlow(
-        settings.getStringOrNull("last_selected_player_id"),
-    )
-    val lastSelectedPlayerId = _lastSelectedPlayerId.asStateFlow()
+    // The player that the user picked, one for each server, because a player id is unique on
+    // its server only. Null means "no explicit choice yet": the resolver in
+    // `MainDataSource.resolveSelectedPlayerId` then falls back to the first visible player.
+    // Written by `MainDataSource.selectPlayer` (driven by the in-app player picker). The key
+    // without a server id is the choice of a version with one global choice.
+    fun getLastSelectedPlayerId(serverId: String): String? =
+        settings.getStringOrNull("${LAST_SELECTED_PLAYER_KEY}_$serverId")
+            ?: settings.getStringOrNull(LAST_SELECTED_PLAYER_KEY)
 
-    fun setLastSelectedPlayerId(id: String?) {
-        if (id.isNullOrBlank()) {
-            settings.remove("last_selected_player_id")
-        } else {
-            settings.putString("last_selected_player_id", id)
-        }
-        _lastSelectedPlayerId.update { id }
+    fun setLastSelectedPlayerId(serverId: String, id: String) {
+        settings.putString("${LAST_SELECTED_PLAYER_KEY}_$serverId", id)
     }
 
     // Connection history (most-recent-first, max 10 entries)
@@ -723,7 +795,7 @@ class SettingsRepository(
                     !(it.serverIdentifier == entry.serverIdentifier && it.serverId == null)
             }
             .let { listOf(entry) + it }
-            .take(10)
+            .take(ConnectionHistoryEntry.MAX_ENTRIES)
         secrets.putString("connection_history", myJson.encodeToString(updated))
         _connectionHistory.update { updated }
     }
@@ -746,6 +818,8 @@ class SettingsRepository(
             }
             settings.remove(legacyKey)
         }
+        // A tap follows the user's click actions on the server, so the local tap table is unused.
+        settings.remove("default_click_actions")
     }
 
     private val viewModeFlows = mutableMapOf<MediaType, MutableStateFlow<ViewMode>>()
@@ -859,6 +933,18 @@ class SettingsRepository(
         settings.putString("sort_sub_${context.name}", serializeSortOption(option))
     }
 
+    /**
+     * The server sort of an album or playlist track listing (server 2.11). A key of its own, so a
+     * client-side choice that an older app version stored for the context does not come back.
+     * Resolve it against the server offers before use.
+     */
+    fun getListingSort(context: SubItemContext): SortOption? =
+        settings.getStringOrNull("sort_listing_${context.name}")?.let { parseSortOption(it) }
+
+    fun setListingSort(context: SubItemContext, option: SortOption) {
+        settings.putString("sort_listing_${context.name}", serializeSortOption(option))
+    }
+
     private fun serializeSortOption(option: SortOption) = "${option.field.name}:${option.descending}"
 
     private fun parseSortOption(raw: String): SortOption? {
@@ -873,13 +959,21 @@ class SettingsRepository(
         /** The range of the local player's static delay, in ms. Positive plays earlier. */
         val SENDSPIN_STATIC_DELAY_RANGE = -2000..2000
 
+        /** The microphone boost of a spoken announcement, in dB. The default sits in the middle. */
+        val ANNOUNCEMENT_MIC_GAIN_RANGE_DB = 0..24
+        const val ANNOUNCEMENT_MIC_GAIN_DEFAULT_DB = 12
+
         private const val CAR_DSP_CONNECT_KEY = "car_dsp_action_connect"
         private const val CAR_DSP_DISCONNECT_KEY = "car_dsp_action_disconnect"
 
         // Keys below live in `secrets`, not in `settings`. Add a new key here
         // when it authenticates to the user's server or identifies it.
+        private const val LOCAL_HOME_ROWS_KEY = "home_rows_config"
+        private const val LEGACY_HIDDEN_FOLDERS_KEY = "hidden_recommendation_folders"
         private const val TOKEN_PREFIX = "token_"
         private const val SERVER_ID_PREFIX = "id_"
+        private const val KNOWN_USERS_KEY = "known_users"
+        private const val LAST_SELECTED_PLAYER_KEY = "last_selected_player_id"
         private const val CLIENT_CERTIFICATE_ALIAS_KEY = "client_certificate_alias"
         private const val SERIES_GROUPING_KEY = "library_series_grouping"
         private const val PODCAST_EPISODES_PLAYED_FILTER_KEY = "podcast_episodes_played_filter"
@@ -888,6 +982,7 @@ class SettingsRepository(
             "webrtc_remote_id",
             "last_connection_mode",
             "connection_history",
+            KNOWN_USERS_KEY,
             "sendspin_host",
         )
 

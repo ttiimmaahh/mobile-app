@@ -9,10 +9,12 @@ import io.music_assistant.client.api.DeepLinkDestination
 import io.music_assistant.client.api.Request
 import io.music_assistant.client.api.ServiceClient
 import io.music_assistant.client.data.MainDataSource
+import io.music_assistant.client.data.model.client.DiscoverRows
 import io.music_assistant.client.data.model.client.Lyrics
 import io.music_assistant.client.data.model.client.Player
 import io.music_assistant.client.data.model.client.PlayerData
 import io.music_assistant.client.data.model.client.PlayerDelay
+import io.music_assistant.client.data.model.client.QueueWindow
 import io.music_assistant.client.data.model.client.Shortcut
 import io.music_assistant.client.data.model.client.WaveformKey
 import io.music_assistant.client.data.model.client.items.AppMediaItem
@@ -20,6 +22,7 @@ import io.music_assistant.client.data.model.client.items.Genre
 import io.music_assistant.client.data.model.client.items.PodcastEpisode
 import io.music_assistant.client.data.model.client.items.RecommendationFolder
 import io.music_assistant.client.data.model.client.items.Track
+import io.music_assistant.client.data.model.client.pageable
 import io.music_assistant.client.data.model.server.ServerUser
 import io.music_assistant.client.data.model.server.SleepTimerMode
 import io.music_assistant.client.data.model.server.events.PlaylogUpdatedEvent
@@ -42,6 +45,7 @@ import io.music_assistant.client.data.repository.fetchRecommendationRows
 import io.music_assistant.client.input.PendingVolume
 import io.music_assistant.client.input.VolumeButtonService
 import io.music_assistant.client.settings.SettingsRepository
+import io.music_assistant.client.settings.TimelineEndLabel
 import io.music_assistant.client.ui.compose.common.DataState
 import io.music_assistant.client.ui.compose.common.action.PlayerAction
 import io.music_assistant.client.ui.compose.common.action.QueueAction
@@ -120,6 +124,7 @@ class HomeScreenViewModel(
 ) : ViewModel() {
     private val jobs = mutableListOf<Job>()
     private var loadDataJob: Job? = null
+    private var localHomeRowsMigration: Job? = null
     private var deepLinkPlayerJob: Job? = null
     private val _deepLinkPlayFailures = Channel<DeepLinkDestination.Play>(Channel.BUFFERED)
 
@@ -154,11 +159,25 @@ class HomeScreenViewModel(
 
     /**
      * Server-synced `audiobook_chapter_progress` gate for the chapter-relative timeline.
-     * The web frontend owns the toggle; this client refreshes it on connect.
+     * The web frontend shares it; this client reads it on connect and on each foreground.
      */
     val chapterProgressEnabled: StateFlow<Boolean> =
         dataSource.userPreferences.chapterProgressEnabled
             .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setChapterProgress(enabled: Boolean) {
+        viewModelScope.launch { dataSource.userPreferences.setChapterProgress(enabled) }
+    }
+
+    /**
+     * Server-synced `playerSelect.showGroupedPlayers`: whether a player that is grouped with another
+     * player has a page and a row in the player list. The web frontend shares it.
+     */
+    val showGroupedPlayers: StateFlow<Boolean> get() = dataSource.userPreferences.showGroupedPlayers
+
+    fun setShowGroupedPlayers(show: Boolean) {
+        viewModelScope.launch { dataSource.userPreferences.setShowGroupedPlayers(show) }
+    }
 
     /**
      * Seconds of audio buffered ahead of the local playhead, sampled to ~2 Hz so the buffered
@@ -168,6 +187,11 @@ class HomeScreenViewModel(
 
     /** User toggle: whether the expanded player draws the track waveform on the seek bar. */
     val showWaveform = settings.showWaveform
+
+    /** User toggle: whether the timeline end label shows the duration or the time left. */
+    val timelineEndLabel = settings.timelineEndLabel
+
+    fun setTimelineEndLabel(label: TimelineEndLabel) = settings.setTimelineEndLabel(label)
 
     /** Whether the server has `audio_analysis/wave_form`; the toggle stays hidden without it. */
     val waveformSupported: StateFlow<Boolean> =
@@ -241,7 +265,7 @@ class HomeScreenViewModel(
         State(
             shortcuts = DataState.Loading(),
             recommendations = DataState.Loading(),
-            homeRowsConfig = settings.homeRowsConfig.value,
+            discoverRows = dataSource.userPreferences.discoverRows.value,
         ),
     )
     val state = _state.asStateFlow()
@@ -338,8 +362,8 @@ class HomeScreenViewModel(
         }
 
         viewModelScope.launch {
-            settings.homeRowsConfig.collect { config ->
-                _state.update { it.copy(homeRowsConfig = config) }
+            dataSource.userPreferences.discoverRows.collect { layout ->
+                _state.update { it.copy(discoverRows = layout) }
             }
         }
 
@@ -388,6 +412,7 @@ class HomeScreenViewModel(
             return
         }
 
+        migrateLocalHomeRows(folders)
         // Show every row as a loading placeholder, then fetch each row's items
         // as its own job.
         setRecommendationRows(folders.map { RecommendationRowState(it, DataState.Loading()) })
@@ -526,9 +551,10 @@ class HomeScreenViewModel(
             dataSource.selectedPlayerId,
             dataSource.sendspinState,
             volumeButtonService.pendingVolumes,
-        ) { playerData, selectedId, sendspinState, pendingVolumes ->
-            Triple(playerData.withPendingVolumes(pendingVolumes), selectedId, sendspinState)
-        }.collect { (playerData, selectedId, sendspinState) ->
+            showGroupedPlayers,
+        ) { playerData, selectedId, sendspinState, pendingVolumes, showGrouped ->
+            PlayersInputs(playerData.withPendingVolumes(pendingVolumes), selectedId, sendspinState, showGrouped)
+        }.collect { input ->
             // Update when in Loading or Data state
             // This allows transitioning from Loading to Data and updating existing Data
             // Don't update terminal states (Disconnected, NoAuth, NoServer)
@@ -536,17 +562,17 @@ class HomeScreenViewModel(
             if (currentState is PlayersState.Loading || currentState is PlayersState.Data) {
                 // The pager shows only players the app can act on; the player list shows all.
                 fun dataOf(all: List<PlayerData>): PlayersState.Data {
-                    val pageable = all.filter { it.player.isSelectable }
+                    val pageable = all.pageable(input.showGroupedPlayers)
                     return PlayersState.Data(
                         playerData = pageable,
-                        selectedPlayerIndex = pageable.indexOfPlayer(selectedId),
+                        selectedPlayerIndex = pageable.indexOfPlayer(input.selectedId),
                         localPlayerId = dataSource.localPlayer.value?.playerId,
-                        sendspinState = sendspinState,
+                        sendspinState = input.sendspinState,
                         allPlayerData = all,
                     )
                 }
                 _playersState.update {
-                    when (playerData) {
+                    when (val playerData = input.players) {
                         is DataState.Data -> dataOf(playerData.data)
                         // Show stale data as normal data
                         is DataState.Stale -> dataOf(playerData.data)
@@ -607,6 +633,9 @@ class HomeScreenViewModel(
 
     fun playerAction(data: PlayerData, action: PlayerAction) = dataSource.playerAction(data, action)
     fun queueAction(action: QueueAction) = dataSource.queueAction(action)
+
+    /** The queue list [owner] shows the rows of [window]; null when it shows nothing. */
+    fun onQueueViewport(owner: Any, window: QueueWindow?) = dataSource.setQueueWindow(owner, window)
     fun setSleepTimer(playerId: String, seconds: Int) =
         dataSource.setSleepTimer(playerId, seconds)
 
@@ -618,20 +647,41 @@ class HomeScreenViewModel(
     fun onPlayersSortChanged(newSort: List<String>) = dataSource.onPlayersSortChanged(newSort)
 
     /**
-     * Persists the edited working list. Prefs for folders not currently present
-     * on the server (e.g. temporarily item-less, so absent from the working list)
-     * are carried over so their visibility/order isn't lost.
+     * Saves the edit of the home page to `discover.rows`: [edited] holds the row ids in the
+     * edited order with their visibility. The page shows the result at once; a failed save puts
+     * the server layout back, because a failed read or write can leave the preferences as they
+     * were and then `UserPreferences.discoverRows` emits nothing. See [withHomeRowsEdit].
      */
-    fun saveHomeRows(working: List<SettingsRepository.HomeRowPref>) {
-        val presentIds = working.mapTo(mutableSetOf()) { it.id }
-        val carriedOver = settings.homeRowsConfig.value.filterNot { it.id in presentIds }
-        settings.setHomeRowsConfig(working + carriedOver)
+    fun saveHomeRows(edited: List<Pair<String, Boolean>>) {
+        val rows = _state.value.let { homeRowCandidates(it.recommendations, it.shortcuts) }
+        _state.update { it.copy(discoverRows = it.discoverRows.withHomeRowsEdit(rows, edited)) }
+        viewModelScope.launch {
+            val saved = dataSource.userPreferences.editDiscoverRows { current ->
+                (current ?: DiscoverRows()).withHomeRowsEdit(rows, edited)
+            }
+            if (!saved) _state.update { it.copy(discoverRows = dataSource.userPreferences.discoverRows.value) }
+        }
+    }
+
+    /**
+     * Moves the home layout of an older app version to `discover.rows`, once, if the server has
+     * none. A layout on the server wins. The local layout goes when the server holds one.
+     */
+    private fun migrateLocalHomeRows(folders: List<RecommendationFolder>) {
+        val local = settings.localHomeRows().takeIf { it.isNotEmpty() } ?: return
+        if (localHomeRowsMigration?.isActive == true) return
+        localHomeRowsMigration = viewModelScope.launch {
+            val settled = dataSource.userPreferences.editDiscoverRows { current ->
+                migratedDiscoverRows(local, folders).takeIf { current == null }
+            }
+            if (settled) settings.clearLocalHomeRows()
+        }
     }
 
     data class State(
         val shortcuts: DataState<List<Shortcut>>,
         val recommendations: DataState<List<RecommendationRowState>>,
-        val homeRowsConfig: List<SettingsRepository.HomeRowPref> = emptyList(),
+        val discoverRows: DiscoverRows = DiscoverRows(),
     )
 
     sealed class PlayersState {
@@ -649,6 +699,14 @@ class HomeScreenViewModel(
             val allPlayerData: List<PlayerData> = playerData,
         ) : PlayersState()
     }
+
+    /** Combined inputs of a [PlayersState] rebuild. */
+    private data class PlayersInputs(
+        val players: DataState<List<PlayerData>>,
+        val selectedId: String?,
+        val sendspinState: PlayerState?,
+        val showGroupedPlayers: Boolean,
+    )
 
     private companion object {
         private const val BUFFER_REAL_INTERVAL = 500L

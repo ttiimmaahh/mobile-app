@@ -36,15 +36,14 @@ import io.music_assistant.client.ui.SchemaWarning
 import io.music_assistant.client.ui.compose.common.ProvideDislikeSupport
 import io.music_assistant.client.ui.compose.common.ProvideGrantedScopes
 import io.music_assistant.client.ui.compose.common.ProvidePlayMediaSupport
+import io.music_assistant.client.ui.compose.common.ProvideTapSettings
 import io.music_assistant.client.ui.compose.common.dismissKeyboardOnTap
-import io.music_assistant.client.ui.compose.common.items.ProvideClickActionPrefs
 import io.music_assistant.client.ui.compose.nav.exitApp
 import io.music_assistant.client.ui.theme.AccentColor
 import io.music_assistant.client.ui.theme.AppTheme
 import io.music_assistant.client.ui.theme.SystemAppearance
-import io.music_assistant.client.ui.theme.ThemeSetting
 import io.music_assistant.client.ui.theme.ThemeViewModel
-import io.music_assistant.client.ui.theme.isDark
+import io.music_assistant.client.ui.theme.isSystemInDarkTheme
 import io.music_assistant.client.ui.utils.DeviceChrome
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingGlassBars
@@ -99,11 +98,9 @@ fun App(
 ) {
     AppLifecycleObserver()
     val themeViewModel = koinViewModel<ThemeViewModel>()
-    val theme = themeViewModel.theme.collectAsStateWithLifecycle(ThemeSetting.FollowSystem)
     val accent = themeViewModel.accentColor.collectAsStateWithLifecycle(AccentColor.DEFAULT)
-    val followsSystem = theme.value == ThemeSetting.FollowSystem
-    val darkTheme = theme.value.isDark()
-    SystemAppearance(isDarkTheme = darkTheme, followsSystem = followsSystem)
+    val darkTheme = isSystemInDarkTheme()
+    SystemAppearance(isDarkTheme = darkTheme)
     ProvideDynamicTypeFontScale {
         AppTheme(darkTheme = darkTheme, accent = accent.value) {
             // Paint a themed background behind everything so the (light) platform window background
@@ -122,7 +119,7 @@ fun App(
                     ProvideGrantedScopes {
                         ProvideDislikeSupport {
                             ProvidePlayMediaSupport {
-                                ProvideClickActionPrefs {
+                                ProvideTapSettings {
                                     TopLevelNavRoot()
                                 }
                             }

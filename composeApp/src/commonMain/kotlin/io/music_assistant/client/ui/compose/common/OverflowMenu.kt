@@ -18,7 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.music_assistant.client.ui.utils.menuHeightBound
 
 @Composable
 fun OverflowMenuButton(
@@ -42,6 +44,7 @@ fun OverflowMenuButton(
 @Composable
 fun OverflowMenu(expanded: Boolean, onClose: () -> Unit = {}, options: List<OverflowMenuEntry>) {
     DropdownMenu(
+        modifier = Modifier.menuHeightBound(),
         expanded = expanded,
         onDismissRequest = { onClose() },
     ) {
@@ -95,6 +98,7 @@ fun OverflowMenuOption.MenuItem(onClose: () -> Unit) {
                 Icon(
                     imageVector = it,
                     contentDescription = null,
+                    modifier = Modifier.testTag(OverflowMenuSemantics.TRAILING_ICON_TAG),
                 )
             }
         },
@@ -111,4 +115,8 @@ fun OverflowMenuOption.MenuItem(onClose: () -> Unit) {
             }
         },
     )
+}
+
+object OverflowMenuSemantics {
+    const val TRAILING_ICON_TAG = "OverflowMenuTrailingIcon"
 }

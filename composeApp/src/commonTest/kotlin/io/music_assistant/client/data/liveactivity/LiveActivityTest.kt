@@ -8,6 +8,7 @@ import io.music_assistant.client.data.model.client.PlayerSource
 import io.music_assistant.client.data.model.client.PlayerType
 import io.music_assistant.client.data.model.client.Queue
 import io.music_assistant.client.data.model.client.QueueInfo
+import io.music_assistant.client.data.model.client.QueueItems
 import io.music_assistant.client.data.model.client.QueueTrack
 import io.music_assistant.client.data.model.client.RepeatMode
 import io.music_assistant.client.data.model.client.testRadio
@@ -87,7 +88,7 @@ internal fun remote(
             sources = sources,
             isIdle = idle,
         ),
-        queue = DataState.Data(Queue(info, DataState.NoData())),
+        queue = DataState.Data(Queue(info, QueueItems.none(null))),
         parentBind = null,
         childrenBinds = emptyList(),
         isLocal = isLocal,

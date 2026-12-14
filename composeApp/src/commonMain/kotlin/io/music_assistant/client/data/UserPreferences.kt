@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import io.music_assistant.client.api.Answer
 import io.music_assistant.client.api.Request
 import io.music_assistant.client.api.ServiceClient
+import io.music_assistant.client.data.model.client.DiscoverRows
 import io.music_assistant.client.data.model.server.ServerUserPreferences
 import io.music_assistant.client.utils.mapState
 import io.music_assistant.client.utils.myJson
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -58,6 +60,21 @@ class UserPreferences(private val apiClient: ServiceClient) {
 
     /** The `providers` of a search: "library" and provider ids. Empty searches all. The web shares it. */
     val searchSources: StateFlow<List<String>> = raw.mapState { it[SEARCH_SOURCES].strings() }
+
+    /** What a tap does per media type: the user's choice, else its default. The web frontend shares them. */
+    val clickActions: StateFlow<Map<ClickActionPreference, ClickAction>> = raw.mapState { preferences ->
+        ClickActionPreference.entries.associateWith {
+            ClickAction.fromValue((preferences[it.key] as? JsonPrimitive)?.content) ?: it.default
+        }
+    }
+
+    /** The Discover layout. The web frontend shares it. */
+    val discoverRows: StateFlow<DiscoverRows> =
+        raw.mapState { it[DiscoverRows.PREFERENCE_KEY].discoverRows() ?: DiscoverRows() }
+
+    /** Whether a player that is grouped with another player is listed; off by default. The web frontend shares it. */
+    val showGroupedPlayers: StateFlow<Boolean> =
+        raw.mapState { (it[SHOW_GROUPED_PLAYERS] as? JsonPrimitive)?.booleanOrNull == true }
 
     /** Fetches `auth/me`; a failed fetch keeps the current values. */
     suspend fun refresh() {
@@ -98,6 +115,25 @@ class UserPreferences(private val apiClient: ServiceClient) {
     suspend fun setSearchSources(sources: List<String>): Boolean =
         update(SEARCH_SOURCES) { JsonArray(sources.map(::JsonPrimitive)) }
 
+    /** Sets [chapterProgressEnabled]. The web frontend shares the preference. */
+    suspend fun setChapterProgress(enabled: Boolean): Boolean =
+        update(CHAPTER_PROGRESS) { JsonPrimitive(enabled) }
+
+    /** Sets what a tap on an item of the type of [preference] does. The web frontend shares it. */
+    suspend fun setClickAction(preference: ClickActionPreference, action: ClickAction): Boolean =
+        update(preference.key) { JsonPrimitive(action.value) }
+
+    /**
+     * Sets the Discover layout to what [edit] makes of the server value, null when the server
+     * has none. [edit] runs on the value just read, so a change from the web is kept.
+     */
+    suspend fun editDiscoverRows(edit: (DiscoverRows?) -> DiscoverRows?): Boolean =
+        update(DiscoverRows.PREFERENCE_KEY) { current -> edit(current.discoverRows())?.toJson() }
+
+    /** Sets [showGroupedPlayers]. The web frontend shares the preference. */
+    suspend fun setShowGroupedPlayers(show: Boolean): Boolean =
+        update(SHOW_GROUPED_PLAYERS) { JsonPrimitive(show) }
+
     /** Drops cached values so the next server does not inherit them. */
     fun clear() {
         generation.addAndFetch(1)
@@ -120,6 +156,8 @@ class UserPreferences(private val apiClient: ServiceClient) {
     companion object {
         const val RECENT_SEARCHES = "search.recent"
         const val SEARCH_SOURCES = "search.sources"
+        const val CHAPTER_PROGRESS = "audiobook_chapter_progress"
+        const val SHOW_GROUPED_PLAYERS = "playerSelect.showGroupedPlayers"
         const val MAX_RECENT_SEARCHES = 5
         const val MIN_RECENT_SEARCH_LENGTH = 2
 
@@ -139,6 +177,17 @@ class UserPreferences(private val apiClient: ServiceClient) {
         // object. No user (an error answer) is null, so nothing gets written over it.
         private fun Result<Answer>.preferences(): JsonObject? =
             resultAs<JsonObject>()?.let { it["preferences"] as? JsonObject ?: JsonObject(emptyMap()) }
+
+        // Like the web: a value that is not an object is no layout, a field that is not a list is empty.
+        private fun JsonElement?.discoverRows(): DiscoverRows? = (this as? JsonObject)?.let {
+            DiscoverRows(hidden = it["hidden"].strings(), shown = it["shown"].strings(), order = it["order"].strings())
+        }
+
+        // The web stores all three lists.
+        private fun DiscoverRows.toJson() = JsonObject(
+            mapOf("hidden" to hidden, "shown" to shown, "order" to order)
+                .mapValues { (_, ids) -> JsonArray(ids.map(::JsonPrimitive)) },
+        )
 
         private fun JsonElement?.strings(): List<String> =
             (this as? JsonArray).orEmpty()

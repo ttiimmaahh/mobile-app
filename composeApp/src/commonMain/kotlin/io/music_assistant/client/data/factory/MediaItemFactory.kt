@@ -87,6 +87,7 @@ class MediaItemFactory(
                 artists = artists?.mapNotNull { create(it) as? Artist } ?: emptyList(),
                 album = album?.let { create(it) as? Album },
                 discNumber = discNumber,
+                discSubtitle = discSubtitle,
                 trackNumber = trackNumber,
                 position = intPosition,
                 version = version,
@@ -119,6 +120,8 @@ class MediaItemFactory(
                 items = items?.let { createList(it) },
                 path = path,
                 isPlayable = isPlayable == true,
+                subtitle = subtitle?.takeIf { it.isNotBlank() },
+                enabledByDefault = enabledByDefault != false,
             )
 
             MediaType.COLLECTION -> {

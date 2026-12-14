@@ -28,6 +28,15 @@ In the Players list, you can do these actions:
 - **Change** to a player or a group. Tap it. The list highlights the active player.
 - **Reorder** the players and the groups. Drag the **⠿ six-dot handle** on the right of a row up or down. You swipe through the players in this order.
 - **Hide** the players that are not available. Open the **⋮ (three-dot) menu** and tap **Hide unavailable**. Tap it again to show them.
+- **Show** the players that are grouped with a different player. Open the **⋮ (three-dot) menu** and tap **Show grouped players**. A check mark shows that the option is on. Tap it again to hide them.
+
+By default, a player that is grouped with a different player has no page in the pager and no row in the Players list. Use the page of the group leader to control the group. These rules apply:
+
+- The Local Player of this phone always has a page.
+- A grouped player keeps its page if its group leader has no page.
+- If the selected player joins a group, the pager goes to the group leader. The pager goes back to the player when it leaves the group.
+
+The server keeps the option for your user account. The Music Assistant web app uses the same option.
 
 ## Group Settings
 
@@ -104,6 +113,8 @@ Below the progress bar, the expanded view can show these items:
 - **Ambient sound**: Shows while an ambient sound plays with the queue. Tap it to change the ambient sound.
 
 If the current track has lyrics, tap the **lyrics button** next to the title to show the lyrics. For a podcast episode, the same button shows the transcript, on server 2.11 or later.
+
+The lyrics close when the track changes. To keep the lyrics open from track to track, tap the **pin button** at the top of the lyrics. If a track has no lyrics, the pinned view shows "No lyrics". Tap the pin button again to let the lyrics close with the track.
 
 ## Volume Control
 

@@ -55,7 +55,6 @@ import androidx.savedstate.serialization.SavedStateConfiguration
 import io.music_assistant.client.api.DeepLinkBus
 import io.music_assistant.client.api.DeepLinkDestination
 import io.music_assistant.client.api.ErrorMessageBus
-import io.music_assistant.client.data.model.client.ClickContext
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.items.Album
 import io.music_assistant.client.data.model.client.items.Artist
@@ -65,6 +64,7 @@ import io.music_assistant.client.data.model.client.items.MediaCollection
 import io.music_assistant.client.data.model.client.items.Playlist
 import io.music_assistant.client.data.model.client.items.Podcast
 import io.music_assistant.client.data.model.client.items.PodcastEpisode
+import io.music_assistant.client.data.model.client.items.RadioStation
 import io.music_assistant.client.data.model.client.items.RecommendationFolder
 import io.music_assistant.client.data.model.client.items.Track
 import io.music_assistant.client.input.UnroutedVolumeKey
@@ -78,10 +78,7 @@ import io.music_assistant.client.nav.NoSequentialDuplicatesBackstackAdder
 import io.music_assistant.client.nav.ScreenState
 import io.music_assistant.client.nav.Section
 import io.music_assistant.client.nav.createNavigationItem
-import io.music_assistant.client.ui.compose.common.ToastDuration
-import io.music_assistant.client.ui.compose.common.ToastHost
 import io.music_assistant.client.ui.compose.common.providers.providerIconFetcher
-import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.home.players.DspSettingsViewModel
 import io.music_assistant.client.ui.compose.home.players.LocalTentOverlayVisible
@@ -130,10 +127,13 @@ import io.music_assistant.client.ui.utils.ExpandFloatingBarsOn
 import io.music_assistant.client.ui.utils.LocalDeviceChrome
 import io.music_assistant.client.ui.utils.LocalFloatingBarsState
 import io.music_assistant.client.ui.utils.ResetScrollEdgeOn
+import io.music_assistant.client.ui.utils.ToastDuration
+import io.music_assistant.client.ui.utils.ToastHost
 import io.music_assistant.client.ui.utils.TopScrollEdge
 import io.music_assistant.client.ui.utils.WindowClass
 import io.music_assistant.client.ui.utils.floatingBarsHiddenByKeyboard
 import io.music_assistant.client.ui.utils.glassSource
+import io.music_assistant.client.ui.utils.rememberToastState
 import io.music_assistant.client.utils.DataConnectionState
 import io.music_assistant.client.utils.SessionState
 import kotlinx.coroutines.delay
@@ -386,10 +386,12 @@ fun MainNavigationRoot(
                     val leaderLeaveSupported by homeScreenViewModel.leaderLeaveSupported
                         .collectAsStateWithLifecycle()
                     val playerDelays by homeScreenViewModel.playerDelays.collectAsStateWithLifecycle()
+                    val showGroupedPlayers by homeScreenViewModel.showGroupedPlayers.collectAsStateWithLifecycle()
 
                     SelectPlayerSheet(
                         selectedPlayer = selectedPlayer,
                         players = it.playerData,
+                        playerOrder = it.allPlayerData.map { playerData -> playerData.playerId },
                         onDismissRequest = { playerSheet = null },
                         onMoveToPlayer = { id: String ->
                             it.playerData.find { playerData -> playerData.player.id == id }?.player?.let { player ->
@@ -401,6 +403,10 @@ fun MainNavigationRoot(
                         onTransportAction = homeScreenViewModel::playerAction,
                         hideUnavailable = rememberHideUnavailablePlayers(),
                         onToggleHideUnavailable = rememberToggleHideUnavailablePlayers(),
+                        showGroupedPlayers = showGroupedPlayers,
+                        onToggleShowGroupedPlayers = {
+                            homeScreenViewModel.setShowGroupedPlayers(!showGroupedPlayers)
+                        },
                         playerDelays = playerDelays,
                         onLoadPlayerDelays = homeScreenViewModel::loadPlayerDelays,
                         onAdjustPlayerDelay = homeScreenViewModel::adjustPlayerDelay,
@@ -776,6 +782,7 @@ private fun mainNavEntryProvider(
                         is Genre,
                         is Track,
                         is PodcastEpisode,
+                        is RadioStation,
                             -> {
                             multiBackStack.add(
                                 MainNav.ItemDetails(
@@ -833,6 +840,7 @@ private fun mainNavEntryProvider(
                         is Genre,
                         is Track,
                         is PodcastEpisode,
+                        is RadioStation,
                             -> openItemFromList(
                             it,
                             split,
@@ -888,6 +896,7 @@ private fun mainNavEntryProvider(
                         is Genre,
                         is Track,
                         is PodcastEpisode,
+                        is RadioStation,
                             -> openItemFromList(
                             browse,
                             split,
@@ -928,6 +937,7 @@ private fun mainNavEntryProvider(
                         is Genre,
                         is Track,
                         is PodcastEpisode,
+                        is RadioStation,
                             -> {
                             multiBackStack.add(
                                 MainNav.ItemDetails(
@@ -943,7 +953,6 @@ private fun mainNavEntryProvider(
                 },
                 onBack = { multiBackStack.removeLastOrNull() },
                 contentPadding = padding,
-                clickContext = it.clickContext,
             )
         }
 
@@ -968,8 +977,8 @@ private fun mainNavEntryProvider(
                         ),
                     )
                 },
-                onNavigateToList = { title, itemList, clickContext ->
-                    multiBackStack.add(MainNav.ItemList(title, itemList, clickContext))
+                onNavigateToList = { title, itemList ->
+                    multiBackStack.add(MainNav.ItemList(title, itemList))
                 },
                 contentPadding = padding,
             )
@@ -1068,7 +1077,6 @@ private sealed interface MainNav : NavKey {
     data class ItemList(
         val title: String,
         val itemList: io.music_assistant.client.ui.compose.item.ItemList,
-        val clickContext: ClickContext,
     ) : MainNav
 }
 

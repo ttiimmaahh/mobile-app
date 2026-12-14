@@ -87,7 +87,6 @@ import io.music_assistant.client.ui.compose.common.items.AddToPlaylistDialog
 import io.music_assistant.client.ui.compose.common.items.Badges
 import io.music_assistant.client.ui.compose.common.items.ItemAction
 import io.music_assistant.client.ui.compose.common.items.LibraryActions
-import io.music_assistant.client.ui.compose.common.items.LocalClickActionConfig
 import io.music_assistant.client.ui.compose.common.items.PlaylistActions
 import io.music_assistant.client.ui.compose.common.items.ProgressBadge
 import io.music_assistant.client.ui.compose.common.items.localizedSubtitle
@@ -140,6 +139,7 @@ fun ItemHeader(
     playableSummary: PlayableSummary? = null,
     ownerLine: PlaylistOwnerLine? = null,
     providerDetails: (String) -> ProviderDetails? = { null },
+    series: List<MediaCollection> = emptyList(),
     description: ItemDescription? = null,
     onOpenDescription: () -> Unit = {},
 ) {
@@ -187,6 +187,9 @@ fun ItemHeader(
                 textAlign = textAlign,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            if (item is Audiobook) {
+                AudiobookSeries(item, series, colors.controlTint, navigateToItem)
+            }
             description?.let {
                 ItemDescriptionBlock(
                     description = it,
@@ -415,7 +418,7 @@ private fun ItemOverflow(
         librarySupported = libraryActions != null && item !is Genre && item !is MediaCollection,
         canAddToPlaylist = playlistActions != null && item !is MediaCollection,
     ).map { action ->
-        action.toOverflowOption(LocalClickActionConfig.current.context) {
+        action.toOverflowOption {
             when (it) {
                 ItemAction.AddToLibrary -> libraryActions?.onLibraryClick(item)
                 ItemAction.RemoveFromLibrary -> showRemoveConfirmation = true

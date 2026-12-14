@@ -31,7 +31,7 @@ import io.music_assistant.client.ui.utils.DeviceChrome
 import io.music_assistant.client.ui.utils.FoldRegion
 import musicassistantclient.composeapp.generated.resources.Res
 import musicassistantclient.composeapp.generated.resources.action_pause
-import musicassistantclient.composeapp.generated.resources.action_play_now
+import musicassistantclient.composeapp.generated.resources.action_play
 import musicassistantclient.composeapp.generated.resources.cd_current_player
 import musicassistantclient.composeapp.generated.resources.cd_tent_now_playing_close
 import musicassistantclient.composeapp.generated.resources.cd_toggle_queue
@@ -131,7 +131,7 @@ class TentNowPlayingTest {
 
         composeTestRule.onNodeWithTag(TentNowPlayingSemantics.TAG).assertDoesNotExist()
         // The album page that the user was on is still there, not recreated or navigated away.
-        composeTestRule.onNodeWithText(Res.string.action_play_now.get()).assertIsDisplayed()
+        composeTestRule.onNodeWithText(Res.string.action_play.get()).assertIsDisplayed()
     }
 
     @Test
@@ -145,7 +145,7 @@ class TentNowPlayingTest {
 
         composeTestRule.onNodeWithTag(TentNowPlayingSemantics.TAG).assertDoesNotExist()
         // The album page is still the open screen. Without the screen, this Back would have popped it.
-        composeTestRule.onNodeWithText(Res.string.action_play_now.get()).assertIsDisplayed()
+        composeTestRule.onNodeWithText(Res.string.action_play.get()).assertIsDisplayed()
     }
 
     @Test
@@ -156,7 +156,7 @@ class TentNowPlayingTest {
         composeTestRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText(Res.string.action_play_now.get()).assertDoesNotExist()
+        composeTestRule.onNodeWithText(Res.string.action_play.get()).assertDoesNotExist()
     }
 
     private fun enterTent() {

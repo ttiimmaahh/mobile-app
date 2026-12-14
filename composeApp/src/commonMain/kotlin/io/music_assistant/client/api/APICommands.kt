@@ -20,14 +20,15 @@ object APICommands {
     // An empty engine list means the server cannot speak a typed message (schema 46+).
     const val PLAYERS_CMD_PLAY_ANNOUNCEMENT = "$PLAYERS_CMD/play_announcement"
     const val PLAYERS_TTS_ENGINES = "players/tts_engines"
-    const val CONFIG_PLAYERS_GET_VALUE = "config/players/get_value"
     const val CONFIG_PLAYERS_GET = "config/players/get"
     const val CONFIG_PLAYERS_SAVE = "config/players/save"
+    const val CONFIG_CORE_GET = "config/core/get"
 
     // Player Queue commands
     const val PLAYER_QUEUES_ALL = "player_queues/all"
     const val PLAYER_QUEUES_ITEMS = "player_queues/items"
     const val PLAYER_QUEUES_MOVE_ITEM = "player_queues/move_item"
+    const val PLAYER_QUEUES_MOVE_ITEM_END = "player_queues/move_item_end"
     const val PLAYER_QUEUES_DELETE_ITEM = "player_queues/delete_item"
     const val PLAYER_QUEUES_CLEAR = "player_queues/clear"
     const val PLAYER_QUEUES_PLAY_INDEX = "player_queues/play_index"
@@ -39,6 +40,7 @@ object APICommands {
     const val PLAYER_QUEUES_CROSSFADE = "player_queues/crossfade"
     const val PLAYER_QUEUES_SET_PLAYBACK_SPEED = "player_queues/set_playback_speed"
     const val PLAYER_QUEUES_OVERLAY = "player_queues/overlay"
+    const val CONFIG_CORE_GET_VALUE = "config/core/get_value"
 
     // Playlist commands
     const val MUSIC_PLAYLISTS_LIBRARY_ITEMS = "music/playlists/library_items"
@@ -168,6 +170,10 @@ object APICommands {
     // Party plugin (optional provider, domain "party"): the host side of guest access.
     const val PARTY_URL = "party/url"
     const val PARTY_CONFIG = "party/config"
+
+    // Builtin provider commands
+    const val BUILTIN_ADD_RADIO = "builtin/add_radio"
+    const val BUILTIN_ADD_TRACK = "builtin/add_track"
 
     // DSP commands
     const val CONFIG_PLAYERS_DSP_GET = "config/players/dsp/get"

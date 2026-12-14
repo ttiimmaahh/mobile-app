@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.music_assistant.client.data.model.client.ClickContext
 import io.music_assistant.client.data.model.client.MediaType
 import io.music_assistant.client.data.model.client.items.Album
 import io.music_assistant.client.data.model.client.items.AppMediaItem
@@ -42,6 +41,7 @@ import io.music_assistant.client.data.model.client.items.Audiobook
 import io.music_assistant.client.data.model.client.items.Genre
 import io.music_assistant.client.data.model.client.items.Playlist
 import io.music_assistant.client.data.model.client.items.Podcast
+import io.music_assistant.client.data.model.client.items.PodcastEpisode
 import io.music_assistant.client.data.model.client.items.RadioStation
 import io.music_assistant.client.data.model.client.items.Track
 import io.music_assistant.client.data.model.client.stringResource
@@ -51,9 +51,6 @@ import io.music_assistant.client.ui.compose.common.DataState
 import io.music_assistant.client.ui.compose.common.MultiSelectDialog
 import io.music_assistant.client.ui.compose.common.SelectOption
 import io.music_assistant.client.ui.compose.common.SettingsSheet
-import io.music_assistant.client.ui.compose.common.ToastHost
-import io.music_assistant.client.ui.compose.common.ToastState
-import io.music_assistant.client.ui.compose.common.clearFocusOnScroll
 import io.music_assistant.client.ui.compose.common.items.AlbumWithMenu
 import io.music_assistant.client.ui.compose.common.items.ArtistWithMenu
 import io.music_assistant.client.ui.compose.common.items.AudiobookWithMenu
@@ -65,20 +62,22 @@ import io.music_assistant.client.ui.compose.common.items.PlaylistActions
 import io.music_assistant.client.ui.compose.common.items.PlaylistWithMenu
 import io.music_assistant.client.ui.compose.common.items.PodcastWithMenu
 import io.music_assistant.client.ui.compose.common.items.ProgressActions
-import io.music_assistant.client.ui.compose.common.items.ProvideClickActions
 import io.music_assistant.client.ui.compose.common.items.RadioWithMenu
 import io.music_assistant.client.ui.compose.common.items.TrackWithMenu
 import io.music_assistant.client.ui.compose.common.items.lazyListOccurrenceKeys
 import io.music_assistant.client.ui.compose.common.providers.ProviderIconFetcher
 import io.music_assistant.client.ui.compose.common.providers.providerIconFetcher
-import io.music_assistant.client.ui.compose.common.rememberToastState
 import io.music_assistant.client.ui.compose.common.viewmodel.ActionsViewModel
 import io.music_assistant.client.ui.compose.library.FilterAction
 import io.music_assistant.client.ui.compose.nav.TopBarLayout
 import io.music_assistant.client.ui.compose.nav.topBarWindowInsets
 import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.utils.ReportScrollEdge
+import io.music_assistant.client.ui.utils.ToastHost
+import io.music_assistant.client.ui.utils.ToastState
 import io.music_assistant.client.ui.utils.bleedingUnderVerticalBar
+import io.music_assistant.client.ui.utils.clearFocusOnScroll
+import io.music_assistant.client.ui.utils.rememberToastState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import musicassistantclient.composeapp.generated.resources.Res
@@ -132,38 +131,38 @@ fun SearchScreen(
         },
         topAppBarState = state.topAppBarState,
     ) {
-        ProvideClickActions(ClickContext.SEARCH) {
-            SearchContent(
-                state = searchState,
-                recentSearches = recentSearches,
-                onRecentSearchClick = searchViewModel::onRecentSearchClick,
-                toastState = toastState,
-                onItemClick = { item ->
-                    searchViewModel.onResultOpened()
-                    when (item) {
-                        is Artist,
-                        is Album,
-                        is Playlist,
-                        is Podcast,
-                        is Audiobook,
-                        is Genre,
-                        is Track,
-                            -> {
-                            onNavigateToItem(item.itemId, item.mediaType, item.provider)
-                        }
-
-                        else -> Unit
+        SearchContent(
+            state = searchState,
+            recentSearches = recentSearches,
+            onRecentSearchClick = searchViewModel::onRecentSearchClick,
+            toastState = toastState,
+            onItemClick = { item ->
+                searchViewModel.onResultOpened()
+                when (item) {
+                    is Artist,
+                    is Album,
+                    is Playlist,
+                    is Podcast,
+                    is Audiobook,
+                    is Genre,
+                    is Track,
+                    is PodcastEpisode,
+                    is RadioStation,
+                        -> {
+                        onNavigateToItem(item.itemId, item.mediaType, item.provider)
                     }
-                },
-                onPlayClick = searchViewModel::onPlayClick,
-                playlistActions = actionsViewModel,
-                libraryActions = actionsViewModel,
-                progressActions = actionsViewModel,
-                providerIconFetcher = providerViewModel.providerIconFetcher(),
-                contentPadding = contentPadding,
-                lazyListState = state.lazyListState,
-            )
-        }
+
+                    else -> Unit
+                }
+            },
+            onPlayClick = searchViewModel::onPlayClick,
+            playlistActions = actionsViewModel,
+            libraryActions = actionsViewModel,
+            progressActions = actionsViewModel,
+            providerIconFetcher = providerViewModel.providerIconFetcher(),
+            contentPadding = contentPadding,
+            lazyListState = state.lazyListState,
+        )
     }
 }
 
@@ -421,6 +420,7 @@ private fun SearchContent(
                                     is RadioStation -> RadioWithMenu(
                                         viewMode = ViewMode.LIST,
                                         item = item,
+                                        navigateToItem = onItemClick,
                                         onPlayOption = onPlayClick,
                                         libraryActions = libraryActions,
                                         providerIconFetcher = providerIconFetcher,
